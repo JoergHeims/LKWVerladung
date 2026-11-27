@@ -76,13 +76,15 @@ footer button.back{flex:0 0 30%}
 dialog{border:0;border-radius:14px;padding:18px;max-width:92vw;background:var(--card);color:var(--fg)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog h2{margin:0 0 8px;font-size:19px}
-dialog .row{margin-top:14px}
+dialog .row{margin-top:14px;flex-wrap:wrap}
+#dlgButtons button{flex:1 1 40%}
+#dlgText{white-space:pre-line}
 dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err)}
 .hidden{display:none!important}
 </style>
 </head>
 <body>
-<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v7</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
+<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v9</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
 <div class="steps" id="steps"></div>
 
 <div class="panel">
@@ -109,6 +111,7 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
   <button class="primary big hidden" id="btnPhoto" type="button">📷 Foto aufnehmen</button>
   <button class="hidden" id="btnCamApp" type="button">Stattdessen Kamera-App verwenden</button>
   <input type="file" id="fileIn" accept="image/*" capture="environment" class="hidden">
+  <button class="big hidden" id="btnPlateOk" type="button">✓ Kennzeichen bestätigen</button>
   <input class="txt hidden" id="plateTxt" placeholder="Kennzeichen, z. B. BVM146" autocomplete="off" autocapitalize="characters" spellcheck="false">
 
   <div class="status" id="status"></div>
@@ -171,13 +174,13 @@ function checkEmp(raw,fromScan){
 }
 var STEPS=[
   {key:'emp',  short:'Ausweis',     title:'1. Mitarbeiterausweis scannen', info:'Barcode auf dem Mitarbeiterausweis in den Rahmen halten. Er wird erst nach 3 gleichen Lesungen übernommen.'},
-  {key:'plate',short:'Kennzeichen', title:'2. Kennzeichen aufnehmen',       info:'Kennzeichen in den Rahmen halten und aufnehmen. Es wird automatisch gelesen – bitte prüfen und ggf. korrigieren.'},
+  {key:'plate',short:'Kennzeichen', title:'2. Kennzeichen aufnehmen',       info:'Kamera auf das Kennzeichen richten und selbst auslösen. Danach den gelesenen Text prüfen und bestätigen.'},
   {key:'open1',short:'LKW vorher',  title:'3. Foto vom geöffneten LKW',    info:'Den geöffneten LKW vor dem Beladen fotografieren.'},
   {key:'kolli',short:'Kolli',       title:'4. Kolli scannen',              info:'Jedes Kollo scannen, das auf den LKW gestellt wird.'},
   {key:'open2',short:'LKW nachher', title:'5. Foto vom beladenen LKW',     info:'Zum Abschluss den geöffneten, beladenen LKW fotografieren.'}
 ];
 var S=load();
-function blank(){return {step:0,started:null,emp:null,plateTxt:'',plateOcr:'',photos:{},kolli:[]}}
+function blank(){return {step:0,started:null,emp:null,plateTxt:'',plateOcr:'',plateOk:false,photos:{},kolli:[]}}
 function load(){try{var s=JSON.parse(localStorage.getItem(STORE));if(s&&s.kolli)return s}catch(e){}return blank()}
 function save(){
   try{localStorage.setItem(STORE,JSON.stringify(S));return true}
@@ -217,7 +220,7 @@ function stepDone(i){
   var k=STEPS[i].key;
   if(k==='emp')return !!S.emp;
   if(k==='kolli')return S.kolli.length>0;
-  if(k==='plate')return !!S.photos.plate&&!!S.plateTxt;
+  if(k==='plate')return !!S.photos.plate&&!!S.plateTxt&&!!S.plateOk;
   return !!S.photos[k];
 }
 function render(){
@@ -233,7 +236,9 @@ function render(){
   show('btnUndo',k==='kolli');show('btnEmpHand',k==='emp'&&!S.emp);
   show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id+(S.emp.manual?' (von Hand eingegeben)':'');
   show('photoBox',photo&&!live);show('btnPhoto',photo);show('btnCamApp',live);show('plateTxt',k==='plate'&&!live);
-  if(live){$('btnPhoto').textContent='📷 Kennzeichen aufnehmen';$('btnPhoto').className='primary big'}
+  var po=k==='plate'&&!live&&!!S.photos.plate;show('btnPlateOk',po);
+  if(po){$('btnPlateOk').textContent=S.plateOk?'✓ Kennzeichen bestätigt':'✓ Kennzeichen bestätigen';$('btnPlateOk').className=S.plateOk?'big':'primary big';$('btnPlateOk').disabled=!S.plateTxt}
+  if(live){$('btnPhoto').textContent='📷 Auslösen';$('btnPhoto').className='primary big'}
   else if(photo){
     var p=S.photos[k];
     show('photoImg',!!p);show('photoPh',!p);
@@ -278,9 +283,10 @@ function initialStatus(){
   if(k==='emp')setStatus(S.emp?'Ausweis erfasst. Weiter mit ▶':'Kamera starten und Ausweis scannen.');
   else if(k==='kolli')setStatus(running?'Scannen aktiv – Barcode hochkant in den Rahmen.':'Kamera starten und Kolli scannen.');
   else if(k==='plate'){
-    if(isPlateLive())setStatus('Kennzeichen formatfüllend in den Rahmen halten und „Kennzeichen aufnehmen“ tippen.');
+    if(isPlateLive())setStatus('Kennzeichen in den Rahmen halten und „Auslösen“ tippen. Es wird nichts automatisch aufgenommen.');
     else if(!S.plateTxt)setStatus('Kennzeichen nicht gelesen – bitte ins Feld eintippen.','warn');
-    else setStatus('Kennzeichen: '+S.plateTxt+' – bitte prüfen, ggf. korrigieren. Weiter mit ▶');
+    else if(!S.plateOk)setStatus('Vorschlag: '+S.plateTxt+' – bitte prüfen, ggf. korrigieren und „Kennzeichen bestätigen“ tippen.','warn');
+    else setStatus('Kennzeichen bestätigt: '+S.plateTxt+'. Weiter mit ▶','ok');
   }
   else setStatus(S.photos[k]?'Foto gespeichert ('+fmt(S.photos[k].ts)+').':'Bitte Foto aufnehmen.');
 }
@@ -292,7 +298,31 @@ function isPlateLive(){return STEPS[S.step].key==='plate'&&(!S.photos.plate||pla
 var pend='',pendN=0,pendT=0,unclearT=0,frameNo=0,lastCode='',lastTime=0;
 var work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
 function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
-function torchOf(t){try{return !!(t.getCapabilities&&t.getCapabilities().torch)}catch(e){return false}}
+function torchOf(t){try{return !!(t&&t.getCapabilities&&t.getCapabilities().torch)}catch(e){return false}}
+function facingOf(t){try{var c=t.getCapabilities?t.getCapabilities():{};return (c.facingMode||[]).join(',')}catch(e){return ''}}
+// Gemerkte Rückkamera mit Licht (viele Android-Handys haben mehrere Rückkameras, nur die Hauptkamera hat Licht)
+var CAM_KEY='lkwVerladung.cam';
+function camPref(){try{return localStorage.getItem(CAM_KEY)||''}catch(e){return ''}}
+function camVideo(id){var v={width:{ideal:1920},height:{ideal:1080}};if(id)v.deviceId={exact:id};else v.facingMode={ideal:'environment'};return {audio:false,video:v}}
+// Sucht nacheinander alle Rückkameras ab und nimmt die erste mit Licht. Gibt true zurück, wenn gefunden.
+async function findTorchCam(){
+  var cur='';try{cur=track.getSettings().deviceId||''}catch(e){}
+  var devs=[];try{devs=(await navigator.mediaDevices.enumerateDevices()).filter(function(d){return d.kind==='videoinput'})}catch(e){}
+  var back=function(d){return /back|rück|rear|environment|hinten/i.test(d.label||'')};
+  devs.sort(function(a,b){return (back(b)?1:0)-(back(a)?1:0)});
+  for(var j=0;j<devs.length;j++){
+    if(devs[j].deviceId===cur||/front|user|vorder/i.test(devs[j].label||''))continue;
+    stopCamera(true);                                   // Android erlaubt oft nur eine offene Kamera
+    var s2=null;
+    try{s2=await navigator.mediaDevices.getUserMedia(camVideo(devs[j].deviceId));
+      var t2=s2.getVideoTracks()[0];var ok=false;
+      for(var i=0;i<3&&!ok;i++){await wait(300);ok=torchOf(t2)}
+      s2.getTracks().forEach(function(x){x.stop()});
+      if(ok&&facingOf(t2).indexOf('user')<0){try{localStorage.setItem(CAM_KEY,devs[j].deviceId)}catch(e){}return true}
+    }catch(e){if(s2)s2.getTracks().forEach(function(x){x.stop()})}
+  }
+  return false;
+}
 
 async function ensureDetectors(){
   if(detK||zx)return true;
@@ -304,11 +334,13 @@ async function ensureDetectors(){
   try{await loadZxing();return true}catch(e){return false}
 }
 function cameraWanted(){var k=STEPS[S.step].key;return k==='emp'||k==='kolli'||isPlateLive()}
-var loopId=0;
+var loopId=0,torchSearch=false;
 async function startCamera(){
-  if(camStarting||stream||document.visibilityState==='hidden'||!cameraWanted())return;camStarting=true;
+  if(torchSearch||camStarting||stream||document.visibilityState==='hidden'||!cameraWanted())return;camStarting=true;
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    var pref=camPref();
+    try{stream=await navigator.mediaDevices.getUserMedia(camVideo(pref))}
+    catch(e1){if(!pref)throw e1;try{localStorage.removeItem(CAM_KEY)}catch(e){}stream=await navigator.mediaDevices.getUserMedia(camVideo(''))}
   }catch(e){camStarting=false;setStatus('Kamera nicht verfügbar: Bitte den Kamerazugriff für diese Seite erlauben (Browser-Einstellungen) und neu laden.','err');return}
   camStarting=false;
   var ck=STEPS[S.step].key;
@@ -319,7 +351,8 @@ async function startCamera(){
   track.addEventListener('ended',function(){restartCamera()});
   try{track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   show('startBox',false);$('btnPause').disabled=false;$('btnTorch').disabled=false;
-  for(var i=0;i<4&&!hasTorch;i++){await wait(300);hasTorch=torchOf(track)}
+  hasTorch=false;for(var i=0;i<4&&!hasTorch&&track;i++){await wait(300);hasTorch=torchOf(track)}
+  if(torchOn&&hasTorch){try{track.applyConstraints({advanced:[{torch:true}]})}catch(e){}}
   if(STEPS[S.step].key!=='plate'){
     if(!detK&&!zx)setStatus('Lade Scanner …');
     if(!await ensureDetectors()){setStatus('Scanner konnte nicht geladen werden. Bitte einmal mit Internet öffnen oder manuell eingeben.','err');return}
@@ -512,8 +545,8 @@ async function runPlateOcr(canvas,psm){
   try{var w=await getOcr();await w.setParameters({tessedit_pageseg_mode:psm});
     var r=await w.recognize(prep(canvas));txt=plateNorm(pickPlate(r.data.text));}
   catch(e){setStatus('Texterkennung nicht verfügbar (beim ersten Mal ist Internet nötig). Bitte Kennzeichen eintippen.','warn');return}
-  S.plateOcr=txt;if(txt)S.plateTxt=txt;save();render();
-  if(txt){setStatus('Erkannt: '+txt+' – bitte prüfen, ggf. im Feld korrigieren.','warn')}
+  S.plateOcr=txt;if(txt)S.plateTxt=txt;S.plateOk=false;save();render();
+  if(txt){setStatus('Vorschlag: '+txt+' – bitte prüfen, ggf. korrigieren und „Kennzeichen bestätigen“ tippen.','warn')}
   else{setStatus('Kennzeichen nicht erkannt – bitte ins Feld eintippen oder neu aufnehmen.','warn');$('plateTxt').focus()}
 }
 async function capturePlate(){
@@ -523,7 +556,7 @@ async function capturePlate(){
   c.getContext('2d').drawImage(video,0,0,c.width,c.height);
   beep(true);
   S.photos.plate={data:c.toDataURL('image/jpeg',0.72),w:c.width,h:c.height,ts:Date.now()};if(!S.started)S.started=S.photos.plate.ts;
-  S.plateTxt='';S.plateOcr='';plateRetake=false;save();stopCamera();render();
+  S.plateTxt='';S.plateOcr='';S.plateOk=false;plateRetake=false;save();stopCamera();render();
   runPlateOcr(cc,'7');
 }
 function canvasFrom(dataUrl){return new Promise(function(res){var i=new Image();i.onload=function(){var c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);res(c)};i.src=dataUrl})}
@@ -555,12 +588,12 @@ $('fileIn').addEventListener('change',async function(){
   setStatus('Foto wird verarbeitet …');
   try{var r=await resize(f);var k=STEPS[S.step].key;
     r.ts=Date.now();S.photos[k]=r;if(!S.started)S.started=r.ts;
-    if(k==='plate'){plateRetake=false;S.plateTxt='';S.plateOcr='';save();render();runPlateOcr(await canvasFrom(r.data),'11');return}
+    if(k==='plate'){plateRetake=false;S.plateTxt='';S.plateOcr='';S.plateOk=false;save();render();runPlateOcr(await canvasFrom(r.data),'11');return}
     save();render();
     setStatus('✓ Foto gespeichert ('+fmt(r.ts)+'). Weiter mit ▶','ok');}
   catch(e){setStatus('Foto konnte nicht gelesen werden. Bitte erneut aufnehmen.','err')}
 });
-$('plateTxt').addEventListener('input',function(){var v=plateNorm(this.value);if(this.value!==v){var c=this.selectionStart;this.value=v;try{this.setSelectionRange(c,c)}catch(e){}}S.plateTxt=v;save();$('btnNext').disabled=!stepDone(S.step)});
+$('plateTxt').addEventListener('input',function(){var v=plateNorm(this.value);if(this.value!==v){var c=this.selectionStart;this.value=v;try{this.setSelectionRange(c,c)}catch(e){}}S.plateTxt=v;if(S.plateOk){S.plateOk=false;render();this.focus()}save();$('btnNext').disabled=!stepDone(S.step)});
 
 /* ---------- XLSX mit Bildern (ohne Fremdbibliothek) ---------- */
 var CRC=(function(){var t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -697,21 +730,28 @@ function download(blob,name){
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
 }
-// Teilen mit Rückfall-Stufen; gibt 'ok' | 'abort' | 'none' zurück und meldet Fehler sichtbar
-async function shareExport(X){
-  var tries=[];
-  if(canFiles([X.file]))tries.push({files:[X.file],title:X.name,text:X.name});
-  var alt=[X.csv].concat(X.photos);
-  if(canFiles(alt))tries.push({files:alt,title:X.name,text:summaryText(X.st,X.name)});
-  else if(canFiles([X.csv]))tries.push({files:[X.csv],title:X.name,text:summaryText(X.st,X.name)});
-  if(navigator.share)tries.push({title:X.name,text:summaryText(X.st,X.name)});
-  if(!tries.length){setStatus('Teilen wird von diesem Browser nicht unterstützt. Die Excel-Datei liegt im Ordner „Downloads“.','err');return 'none'}
-  for(var i=0;i<tries.length;i++){
-    try{await navigator.share(tries[i]);X.sharedWhat=tries[i].files?(tries[i].files[0]===X.file?'xlsx':'csv'):'text';return 'ok'}
-    catch(e){if(e&&e.name==='AbortError')return 'abort';
-      setStatus('Teilen fehlgeschlagen ('+(e&&e.name||'Fehler')+') – versuche Alternative …','warn')}
-  }
-  setStatus('Teilen nicht möglich. Die Excel-Datei liegt im Ordner „Downloads“.','err');return 'none';
+// Teilen: jede Variante ist ein eigener Tipp (ein fehlgeschlagener Versuch verbraucht die Tipp-Freigabe des Browsers)
+function shareData(X,kind){
+  if(kind==='xlsx')return {files:[X.file],title:X.name};
+  if(kind==='all')return {files:[X.csv].concat(X.photos),title:X.name};
+  if(kind==='csv')return {files:[X.csv],title:X.name};
+  if(kind==='photos')return {files:X.photos,title:X.name};
+  return {title:X.name,text:summaryText(X.st,X.name)};
+}
+function shareKinds(X){
+  var k=[];
+  if(canFiles([X.file]))k.push('xlsx');
+  if(X.photos.length&&canFiles([X.csv].concat(X.photos)))k.push('all');
+  if(canFiles([X.csv]))k.push('csv');
+  if(X.photos.length&&canFiles(X.photos))k.push('photos');
+  if(navigator.share)k.push('text');
+  return k;
+}
+var SHARE_LABEL={xlsx:'📤 Excel-Datei teilen',all:'📤 Ladeliste + Fotos teilen',csv:'📤 Nur Ladeliste (CSV) teilen',photos:'📤 Nur Fotos teilen',text:'📤 Kolli-Liste als Text teilen'};
+async function shareExport(X,kind){
+  try{await navigator.share(shareData(X,kind));X.sharedWhat=kind;X.lastErr='';return 'ok'}
+  catch(e){if(e&&e.name==='AbortError'){X.lastErr='';return 'abort'}
+    X.lastErr=(e&&e.name||'Fehler')+(e&&e.message?': '+e.message:'');X.failed[kind]=1;return 'err'}
 }
 async function finish(){
   var miss=[];if(!S.emp)miss.push('Mitarbeiterausweis');if(!S.photos.plate)miss.push('Foto Kennzeichen');
@@ -725,38 +765,41 @@ async function finish(){
   var blob=buildXlsx(S,end),file;
   try{file=new File([blob],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}catch(e){file=blob}
   var X={st:S,name:name,blob:blob,file:file,csv:csvFor(S,name),photos:photoFiles(S,name)};
-  var xlsxShare=canFiles([file]);                    // iPhone: ja; Android-Chrome: meist nein
+  X.failed={};
+  var kinds=shareKinds(X),xlsxShare=kinds[0]==='xlsx';  // iPhone: ja; Android-Chrome: nein
   // 1) iPhone & Co.: Excel sofort teilen (direkt nach dem Tippen)
-  var shareP=xlsxShare?shareExport(X):Promise.resolve('later');
+  var shareP=xlsxShare?shareExport(X,'xlsx'):Promise.resolve('later');
   // 2) Parallel automatisch in OneDrive speichern
   var odP=(async function(){
     if(!odOn())return {off:true};
     try{await qAdd({name:name,blob:blob,ts:end})}catch(e){}
     return await odFlush();
   })();
-  // 3) Android: Excel-Datei immer zuerst im Handy (Ordner „Downloads“) speichern
+  // 3) Android: Excel-Datei immer im Handy (Ordner „Downloads“) speichern
   if(!xlsxShare)download(blob,name);
   setStatus('Speichere '+name+' …');
   var sh=await shareP,od=await odP;
   S.exported=name;save();
-  // 4) Abschluss-Dialog – „Teilen“ ist ein eigener Tipp und funktioniert dadurch auch auf Android zuverlässig
+  // 4) Abschluss-Dialog: jede Teilen-Variante ist ein eigener Knopf
   while(true){
     var msg=[];
     if(!xlsxShare)msg.push('✓ Excel-Datei im Ordner „Downloads“ gespeichert.');
     if(od.off){}else if(od.login)msg.push('Noch nicht in OneDrive: bitte einmalig anmelden – danach wird automatisch hochgeladen.');
     else if(od.open)msg.push('OneDrive-Upload noch offen (kein Netz?). Wird automatisch nachgeholt.');
     else msg.push('✓ In OneDrive gespeichert (Ordner „'+ONEDRIVE.folder+'“).');
-    if(sh==='ok')msg.push(X.sharedWhat==='xlsx'?'✓ Excel-Datei geteilt.':(X.sharedWhat==='csv'?'✓ Ladeliste (CSV) und Fotos geteilt. Die Excel-Datei liegt in „Downloads“.':'✓ Kolli-Liste als Text geteilt.'));
-    else if(!xlsxShare)msg.push('Jetzt „Teilen“ tippen'+(canFiles([X.csv])?' – Android gibt Ladeliste (CSV) und Fotos weiter.':'.'));
-    var btns=[];
+    if(sh==='ok')msg.push('✓ Geteilt ('+SHARE_LABEL[X.sharedWhat].replace('📤 ','').replace(' teilen','')+').');
+    else if(sh==='err')msg.push('Teilen hat nicht geklappt ('+X.lastErr+'). Bitte eine andere Variante wählen.');
+    if(!xlsxShare)msg.push('Excel-Datei selbst weitergeben: App „Dateien“ / „Eigene Dateien“ → Downloads → Datei lange drücken → Teilen.');
+    var btns=[],avail=kinds.filter(function(k){return !X.failed[k]&&!(k==='xlsx'&&!xlsxShare)});
     if(od.login)btns.push({label:'Bei OneDrive anmelden',value:'login'});
-    btns.push({label:'📤 Teilen',value:'share',primary:sh!=='ok'});
+    avail.forEach(function(k,i){btns.push({label:SHARE_LABEL[k],value:'s:'+k,primary:i===0&&sh!=='ok'})});
+    if(!kinds.length)msg.push('Dieser Browser kann nicht teilen.');
     btns.push({label:'Excel nochmal speichern',value:'dl'});
     btns.push({label:'Weiter',value:'ok',primary:sh==='ok'});
-    var ch=await ask(name,msg.join(' '),btns);
+    var ch=await ask(name,msg.join('\n'),btns);
     if(ch==='login'){odLogin();return}
     if(ch==='dl'){download(blob,name);xlsxShare=false;continue}
-    if(ch==='share'){sh=await shareExport(X);continue}
+    if(String(ch).indexOf('s:')===0){sh=await shareExport(X,ch.slice(2));continue}
     break;
   }
   await askNew();
@@ -876,10 +919,22 @@ window.addEventListener('online',function(){odFlush()});
 /* ---------- Events ---------- */
 $('btnStart').addEventListener('click',startCamera);
 $('btnPause').addEventListener('click',function(){paused=!paused;this.textContent=paused?'Weiter':'Pause';setStatus(paused?'Pausiert.':'Scannen aktiv.')});
+async function setTorch(on){
+  await track.applyConstraints({advanced:[{torch:on}]});torchOn=on;$('btnTorch').textContent=on?'Licht aus':'Licht';
+}
 $('btnTorch').addEventListener('click',async function(){
+  if(torchSearch||!track)return;
   if(!hasTorch)hasTorch=torchOf(track);
-  if(!hasTorch){setStatus('Licht wird von diesem Handy/Browser nicht freigegeben – bitte Taschenlampe aus der Schnellwahl nutzen.','warn');return}
-  try{await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;this.textContent=torchOn?'Licht aus':'Licht'}catch(e){setStatus('Licht konnte nicht geschaltet werden.','warn')}
+  if(hasTorch){try{await setTorch(!torchOn)}catch(e){setStatus('Licht konnte nicht geschaltet werden.','warn')}return}
+  // 1) Manche Browser melden das Licht nicht, schalten es aber trotzdem
+  try{await setTorch(true);hasTorch=true;return}catch(e){}
+  // 2) Andere Rückkamera mit Licht suchen
+  torchSearch=true;setStatus('Suche Kamera mit Licht …');
+  var found=await findTorchCam();
+  torchSearch=false;
+  await startCamera();
+  if(found&&hasTorch){try{await setTorch(true);setStatus('✓ Licht an. Diese Kamera wird ab jetzt immer verwendet.','ok');return}catch(e){}}
+  setStatus('Dieses Handy gibt das Licht für den Browser nicht frei. Bitte die Taschenlampe über die Schnelleinstellungen (vom oberen Rand nach unten wischen) einschalten.','warn');
 });
 $('btnUndo').addEventListener('click',async function(){
   if(!S.kolli.length)return;var last=S.kolli[S.kolli.length-1].code;
@@ -904,6 +959,10 @@ $('manualForm').addEventListener('submit',function(e){
       return}
     setEmp(ce.id,true);
   }else addKollo(v,true);
+});
+$('btnPlateOk').addEventListener('click',function(){
+  var v=plateNorm($('plateTxt').value);if(!v){setStatus('Bitte Kennzeichen eintragen.','warn');return}
+  S.plateTxt=v;S.plateOk=true;save();render();beep(true);setStatus('✓ Kennzeichen bestätigt: '+v+'. Weiter mit ▶','ok');
 });
 $('btnEmpHand').addEventListener('click',function(){var i=$('manualInput');i.scrollIntoView({block:'center'});i.focus();
   setStatus('Personalnummer eintippen und mit + bestätigen.')});

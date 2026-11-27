@@ -50,6 +50,7 @@ button.big{font-size:18px;font-weight:700;padding:16px}
 button.done{background:var(--ok);color:#fff;border-color:var(--ok);font-size:20px;font-weight:700;padding:16px;letter-spacing:1px}
 button.danger{color:var(--err);border-color:var(--err)}
 button:disabled{opacity:.45}
+.status:empty{display:none}
 .status{padding:10px 12px;border-radius:10px;font-weight:600;min-height:44px;background:var(--card);border:1px solid var(--line)}
 .status.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
 .status.err{background:var(--err);color:#fff;border-color:var(--err)}
@@ -83,7 +84,7 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 </style>
 </head>
 <body>
-<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v12</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
+<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v14</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
 <div class="steps" id="steps"></div>
 
 <div class="panel">
@@ -110,8 +111,6 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
   <button class="primary big hidden" id="btnPhoto" type="button">📷 Foto aufnehmen</button>
   <button class="hidden" id="btnCamApp" type="button">Stattdessen Kamera-App verwenden</button>
   <input type="file" id="fileIn" accept="image/*" capture="environment" class="hidden">
-  <button class="big hidden" id="btnPlateOk" type="button">✓ Kennzeichen bestätigen</button>
-  <input class="txt hidden" id="plateTxt" placeholder="Kennzeichen, z. B. BVM146" autocomplete="off" autocapitalize="characters" spellcheck="false">
 
   <div class="status" id="status"></div>
 
@@ -176,13 +175,13 @@ function checkEmp(raw,fromScan){
 }
 var STEPS=[
   {key:'emp',  short:'Ausweis',     title:'1. Mitarbeiterausweis scannen', info:'Barcode auf dem Mitarbeiterausweis in den Rahmen halten. Er wird erst nach 3 gleichen Lesungen übernommen.'},
-  {key:'plate',short:'Kennzeichen', title:'2. Kennzeichen aufnehmen',       info:'Kamera auf das Kennzeichen richten und selbst auslösen. Danach den gelesenen Text prüfen und bestätigen.'},
+  {key:'plate',short:'Kennzeichen', title:'2. Foto vom Kennzeichen',       info:'Das Kennzeichen des LKW fotografieren.'},
   {key:'open1',short:'LKW vorher',  title:'3. Foto vom geöffneten LKW',    info:'Den geöffneten LKW vor dem Beladen fotografieren.'},
   {key:'kolli',short:'Kolli',       title:'4. Kolli scannen',              info:'Jedes Kollo scannen, das auf den LKW gestellt wird.'},
   {key:'open2',short:'LKW nachher', title:'5. Foto vom beladenen LKW',     info:'Zum Abschluss den geöffneten, beladenen LKW fotografieren.'}
 ];
 var S=load();
-function blank(){return {step:0,started:null,emp:null,plateTxt:'',plateOcr:'',plateOk:false,photos:{},kolli:[]}}
+function blank(){return {step:0,started:null,emp:null,photos:{},kolli:[]}}
 function load(){try{var s=JSON.parse(localStorage.getItem(STORE));if(s&&s.kolli)return s}catch(e){}return blank()}
 function save(){
   try{localStorage.setItem(STORE,JSON.stringify(S));return true}
@@ -223,8 +222,7 @@ function stepDone(i){
   var k=STEPS[i].key;
   if(k==='emp')return !!S.emp;
   if(k==='kolli')return S.kolli.length>0;
-  if(k==='plate')return !!S.photos.plate&&!!S.plateTxt&&!!S.plateOk;
-  return !!S.photos[k];
+    return !!S.photos[k];
 }
 function render(){
   var st=STEPS[S.step],k=st.key;
@@ -238,18 +236,15 @@ function render(){
   $('manualInput').placeholder=k==='emp'?'Personalnummer manuell eingeben':'Kollonummer manuell eingeben';
   show('btnUndo',k==='kolli');show('btnEmpHand',k==='emp'&&!S.emp);
   show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id+(S.emp.manual?' (von Hand eingegeben)':'');
-  show('photoBox',photo&&!live);show('btnPhoto',photo);show('btnCamApp',live);show('plateTxt',k==='plate'&&!live);
-  var po=k==='plate'&&!live&&!!S.photos.plate;show('btnPlateOk',po);
-  if(po){$('btnPlateOk').textContent=S.plateOk?'✓ Kennzeichen bestätigt':'✓ Kennzeichen bestätigen';$('btnPlateOk').className=S.plateOk?'big':'primary big';$('btnPlateOk').disabled=!S.plateTxt}
+  show('photoBox',photo&&!live);show('btnPhoto',photo);show('btnCamApp',live);
   if(live){$('btnPhoto').textContent='📷 Auslösen';$('btnPhoto').className='primary big'}
   else if(photo){
     var p=S.photos[k];
     show('photoImg',!!p);show('photoPh',!p);
     if(p){$('photoImg').src=p.data}else{$('photoImg').removeAttribute('src');$('photoPh').textContent='Noch kein Foto'}
-    $('btnPhoto').textContent=p?(k==='plate'?'📷 Kennzeichen neu aufnehmen':'📷 Foto wiederholen'):'📷 Foto aufnehmen';
+    $('btnPhoto').textContent=p?'📷 Foto wiederholen':'📷 Foto aufnehmen';
     $('btnPhoto').className=p?'big':'primary big';
   }
-  $('plateTxt').value=S.plateTxt||'';
   show('list',k==='kolli');show('empty',k==='kolli'&&!S.kolli.length);
   if(k==='kolli')renderList();
   show('sum',k==='open2');if(k==='open2')renderSum();
@@ -259,7 +254,6 @@ function render(){
   nb.disabled=!stepDone(S.step);
   if(scan||live){scanMode=k;if(!stream&&!camStarting)startCamera()}   // Kamera startet automatisch
   else stopCamera();
-  if(k==='plate')getOcr().catch(function(){});
 }
 function renderList(){
   var L=$('list');L.innerHTML='';
@@ -275,7 +269,7 @@ function renderList(){
 }
 function renderSum(){
   var a={};S.kolli.forEach(function(x){var o=auftrag(x.code);if(o)a[o]=1});
-  var rows=[['Mitarbeiter',S.emp?S.emp.id:'–'],['Kennzeichen',S.plateTxt||'siehe Foto'],['Beginn',S.started?fmt(S.started):'–'],
+  var rows=[['Mitarbeiter',S.emp?S.emp.id:'–'],['Kennzeichen',S.photos.plate?'Foto vorhanden':'–'],['Beginn',S.started?fmt(S.started):'–'],
     ['Kolli',String(S.kolli.length)],['Aufträge',Object.keys(a).length+''],['Fotos',Object.keys(S.photos).length+' von 3']];
   $('sum').innerHTML='';
   rows.forEach(function(r){var d=document.createElement('div'),s=document.createElement('span'),b=document.createElement('b');
@@ -283,21 +277,15 @@ function renderSum(){
 }
 function initialStatus(){
   var k=STEPS[S.step].key;
-  if(k==='emp')setStatus(S.emp?'Ausweis erfasst. Weiter mit ▶':'Kamera starten und Ausweis scannen.');
-  else if(k==='kolli')setStatus(running?'Scannen aktiv – Barcode hochkant in den Rahmen.':'Kamera starten und Kolli scannen.');
-  else if(k==='plate'){
-    if(isPlateLive())setStatus('Kennzeichen in den Rahmen halten und „Auslösen“ tippen. Es wird nichts automatisch aufgenommen.');
-    else if(!S.plateTxt)setStatus('Kennzeichen nicht gelesen – bitte ins Feld eintippen.','warn');
-    else if(!S.plateOk)setStatus('Vorschlag: '+S.plateTxt+' – bitte prüfen, ggf. korrigieren und „Kennzeichen bestätigen“ tippen.','warn');
-    else setStatus('Kennzeichen bestätigt: '+S.plateTxt+'. Weiter mit ▶','ok');
-  }
+  if(k==='emp')setStatus(S.emp?'Ausweis erfasst. Weiter mit ▶':'');
+  else if(k==='kolli')setStatus(running?'Scannen aktiv – Barcode hochkant in den Rahmen.':'Kolli scannen – Barcode hochkant in den Rahmen.');
   else setStatus(S.photos[k]?'Foto gespeichert ('+fmt(S.photos[k].ts)+').':'Bitte Foto aufnehmen.');
 }
 
 /* ---------- Kamera / Scanner ---------- */
 var video=$('video'),stream=null,track=null,running=false,paused=false,busy=false,torchOn=false,hasTorch=false;
 var detK=null,detE=null,zx=null,scanMode='emp',camStarting=false,plateRetake=false;
-function isPlateLive(){return STEPS[S.step].key==='plate'&&(!S.photos.plate||plateRetake)}
+function isPlateLive(){return false}   // Kennzeichen wird nur noch fotografiert (wie die LKW-Bilder)
 var pend='',pendN=0,pendT=0,unclearT=0,frameNo=0,lastCode='',lastTime=0;
 var work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
 function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
@@ -470,7 +458,8 @@ async function setEmp(code,manual){
   if(!code)return;
   if(S.emp&&S.emp.id===code&&!manual)return;
   S.emp={id:code,ts:Date.now(),manual:!!manual};if(!S.started)S.started=Date.now();save();
-  beep(true);vib([250,100,250]);   // deutliche Bestätigung für den Ausweisflash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
+  beep(true);vib([250,100,250]);   // deutliche Bestätigung für den Ausweis
+  flash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
 }
 async function addKollo(code,manual){
   var now=Date.now();
@@ -488,82 +477,6 @@ async function addKollo(code,manual){
   setStatus('✓ Erfasst: '+code+'  ('+S.kolli.length+' Kolli) – bereit für das nächste Kollo','ok');
 }
 
-/* ---------- Kennzeichen-Texterkennung (OCR) ---------- */
-var ocrP=null;
-function loadScript(src){return new Promise(function(res,rej){var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
-function getOcr(){
-  if(!ocrP)ocrP=(async function(){
-    if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    var w=await Tesseract.createWorker('eng',1);
-    await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ',preserve_interword_spaces:'1'});
-    return w;
-  })().catch(function(e){ocrP=null;throw e});
-  return ocrP;
-}
-function prep(c){
-  var x=c.getContext('2d',{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height),p=d.data,mn=255,mx=0,i,g;
-  for(i=0;i<p.length;i+=4){g=(p[i]*0.299+p[i+1]*0.587+p[i+2]*0.114)|0;p[i]=g;if(g<mn)mn=g;if(g>mx)mx=g}
-  var k=255/Math.max(1,mx-mn);for(i=0;i<p.length;i+=4){g=(p[i]-mn)*k;p[i]=p[i+1]=p[i+2]=g}
-  x.putImageData(d,0,0);return c;
-}
-// Unterscheidungszeichen deutscher Zulassungsbezirke (Stand Wikipedia, Dez. 2023)
-var KZ=new Set('A AA AB ABG ABI AC AE AH AIB AIC AK ALF ALZ AM AN ANA ANG ANK AP APD ARN ART AS ASL ASZ AT AU AUR AW AZ AZE AÖ B BA BAD BAR BB BBG BBL BC BCH BD BE BED BEL BER BF BGD BGL BH BI BID BIN BIR BIT BIW BK BKS BL BLB BLK BM BN BNA BO BOG BOH BOR BOT BP BR BRA BRB BRG BRK BRL BRV BS BSB BSK BT BTF BUL BW BWL BYL BZ BÖ BÜD BÜR BÜS BÜZ C CA CAS CB CE CHA CLP CLZ CO COC COE CR CUX CW D DA DAH DAN DAU DBR DD DE DEG DEL DGF DH DI DIL DIN DIZ DKB DL DLG DM DN DO DON DS DT DU DUD DW DZ DÜW E EA EB EBE EBN EBS ECK ED EE EF EG EH EI EIC EIL EIN EIS EL EM EMD EMS EN ER ERB ERH ERK ERZ ES ESB ESW EU EW F FB FD FDB FDS FEU FF FFB FG FI FKB FL FLÖ FN FO FOR FR FRG FRI FRW FS FT FTL FW FZ FÜ FÜS G GA GAN GAP GC GD GDB GE GEL GEO GER GF GG GHA GHC GI GK GL GLA GM GMN GN GNT GOA GOH GP GR GRA GRH GRI GRM GRZ GS GT GTH GUB GUN GV GVM GW GZ GÖ GÜ H HA HAB HAL HAM HAS HB HBN HBS HC HCH HD HDH HDL HE HEB HEF HEI HEL HER HET HF HG HGN HGW HH HHM HI HIG HIP HK HL HM HMÜ HN HO HOG HOH HOL HOM HOR HOT HP HR HRO HS HSK HST HU HV HVL HWI HX HY HZ HÖS IGB IK IL ILL IN IZ J JB JE JL JÜL K KA KB KC KE KEH KEL KEM KF KG KH KI KIB KK KL KLE KLZ KM KN KO KR KRU KS KT KU KUS KW KY KYF KÖN KÖT KÖZ KÜN L LA LAN LAU LB LBS LBZ LC LD LDK LDS LE LEO LER LEV LF LG LH LI LIB LIF LIP LK LL LM LN LOS LP LR LRO LSA LSN LSZ LU LUK LUP LWL LÖ LÖB LÜN M MA MAB MAI MAK MAL MB MC MD ME MED MEG MEI MEK MEL MER MET MG MGH MGN MH MHL MI MIL MK MKK ML MM MN MO MOD MOL MON MOS MQ MR MS MSE MSH MSP MST MTK MTL MU MUC MVL MW MY MYK MZ MZG MÜ MÜB MÜL MÜR N NAB NAI NAU NB ND NDH NE NEA NEB NEC NEN NES NEU NEW NF NH NI NK NL NM NMB NMS NOH NOL NOM NOR NP NR NRW NT NU NVP NW NWM NY NZ NÖ OA OAL OB OBB OBG OC OCH OD OE OF OG OH OHA OHV OHZ OK OL OP OPR OS OSL OTW OVI OVL OZ P PA PAF PAN PAR PB PCH PE PEG PF PI PIR PL PLÖ PM PN PR PRÜ PS PW PZ QFT QLB R RA RC RD RDG RE REG REH REI RG RH RI RID RIE RL RM RN RO ROD ROF ROK ROL ROS ROT ROW RP RPL RS RSL RT RU RV RW RZ RÜD RÜG S SAB SAD SAL SAN SAW SB SBG SBK SC SCZ SDH SDL SDT SE SEB SEE SEF SEL SFB SFT SG SGH SH SHA SHG SHK SHL SI SIG SIM SK SL SLE SLF SLG SLK SLN SLS SLZ SLÜ SM SMÜ SN SNH SO SOB SOG SOK SON SP SPB SPN SR SRB SRO ST STA STB STD STE STL STO SU SUL SW SWA SY SZ SZB SÄK SÖM SÜW TBB TDO TE TET TF TG THL THW TIR TO TP TR TS TT TUT TÖL TÜ UE UEM UFF UH UL UM UN USI V VAI VB VEC VER VG VIB VIE VIT VK VOH VR VS W WA WAF WAK WAN WAR WAT WB WBS WDA WE WEL WEN WER WES WF WG WHV WI WIL WIS WIT WIZ WK WL WLG WM WMS WN WND WO WOB WOH WOL WOR WOS WR WRN WS WSF WST WSW WT WTL WTM WUG WUN WUR WW WZ WZL WÜ WÜM X Y Z ZE ZEL ZI ZIG ZP ZR ZS ZW ZZ ÖHR ÜB'.split(' '));
-KZ.forEach(function(c){var n=c.replace(/Ä/g,'A').replace(/Ö/g,'O').replace(/Ü/g,'U');if(n!==c)KZ.add(n)});
-// Formatiert ein deutsches Kennzeichen als "B VM 146" (Stadt, Buchstaben, Ziffern jeweils mit Leerzeichen)
-function fmtDE(v){
-  var s=v.replace(/ /g,''),m=/^([A-Z]{2,5})(\d{1,4})([EH]?)$/.exec(s);if(!m)return null;
-  var L=m[1],hint={},pos=0;
-  v.replace(/(\d.*)$/,'').split(' ').forEach(function(t){if(t){pos+=t.length;hint[pos]=1}});
-  var best=null,bs=-1;
-  for(var c=1;c<=3;c++){
-    var city=L.slice(0,c),rest=L.slice(c);
-    if(rest.length<1||rest.length>2||!KZ.has(city))continue;
-    var sc=(hint[c]?10:0)+c;
-    if(sc>bs){bs=sc;best=city+' '+rest+' '+m[2]+m[3]}
-  }
-  return best;
-}
-// Kennzeichen komplett zusammen und in Großbuchstaben, z. B. BVM146
-function plateNorm(v){return String(v||'').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g,'')}
-function pickPlate(text){
-  var best='',score=-1;
-  String(text||'').toUpperCase().split(/\n+/).forEach(function(l){
-    l=l.replace(/[^A-Z0-9 -]/g,' ').replace(/-/g,' ').replace(/\s+/g,' ').trim();if(!l)return;
-    var t=l.split(' '),vars=[l];
-    if(t.length>1&&/^[DO0]$/.test(t[0]))vars.push(t.slice(1).join(' '));           // EU-Feld "D" links
-    vars.slice().forEach(function(v){var u=v.split(' ');                            // Plaketten als O/0 gelesen
-      for(var j=1;j<u.length-1;j++)if(/^[O0QCG8]$/.test(u[j]))vars.push(u.slice(0,j).concat(u.slice(j+1)).join(' '))});
-    vars.forEach(function(v,vi){
-      var f=fmtDE(v),sc,out=v;
-      if(f){sc=100+f.length+(vi>0&&/^[DO0] /.test(l)?5:0);out=f}
-      else{var L=v.replace(/ /g,'');if(L.length<4||L.length>10||!/[A-Z]/.test(L)||!/\d/.test(L))return;sc=L.length;out=v}
-      if(sc>score){score=sc;best=out}
-    });
-  });
-  return best;
-}
-async function runPlateOcr(canvas,psm){
-  setStatus('Kennzeichen wird gelesen …');
-  var txt='';
-  try{var w=await getOcr();await w.setParameters({tessedit_pageseg_mode:psm});
-    var r=await w.recognize(prep(canvas));txt=plateNorm(pickPlate(r.data.text));}
-  catch(e){setStatus('Texterkennung nicht verfügbar (beim ersten Mal ist Internet nötig). Bitte Kennzeichen eintippen.','warn');return}
-  S.plateOcr=txt;if(txt)S.plateTxt=txt;S.plateOk=false;save();render();
-  if(txt){setStatus('Vorschlag: '+txt+' – bitte prüfen, ggf. korrigieren und „Kennzeichen bestätigen“ tippen.','warn')}
-  else{setStatus('Kennzeichen nicht erkannt – bitte ins Feld eintippen oder neu aufnehmen.','warn');$('plateTxt').focus()}
-}
-async function capturePlate(){
-  var vw=video.videoWidth,vh=video.videoHeight;if(!vw)return;
-  var crop=grabFrame(false),cc=document.createElement('canvas');cc.width=crop.width;cc.height=crop.height;cc.getContext('2d').drawImage(crop,0,0);
-  var k=Math.min(1,1600/Math.max(vw,vh)),c=document.createElement('canvas');c.width=Math.round(vw*k);c.height=Math.round(vh*k);
-  c.getContext('2d').drawImage(video,0,0,c.width,c.height);
-  beep(true);
-  S.photos.plate={data:c.toDataURL('image/jpeg',0.72),w:c.width,h:c.height,ts:Date.now()};if(!S.started)S.started=S.photos.plate.ts;
-  S.plateTxt='';S.plateOcr='';S.plateOk=false;plateRetake=false;save();stopCamera();render();
-  runPlateOcr(cc,'7');
-}
-function canvasFrom(dataUrl){return new Promise(function(res){var i=new Image();i.onload=function(){var c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);res(c)};i.src=dataUrl})}
-
 /* ---------- Fotos ---------- */
 function resize(file){
   return new Promise(function(res,rej){
@@ -578,11 +491,6 @@ function resize(file){
   });
 }
 $('btnPhoto').addEventListener('click',function(){
-  if(STEPS[S.step].key==='plate'){
-    if(isPlateLive()){if(running)capturePlate();else startCamera()}
-    else{plateRetake=true;render();initialStatus()}
-    return;
-  }
   stopCamera();$('fileIn').value='';$('fileIn').click();
 });
 $('btnCamApp').addEventListener('click',function(){stopCamera();$('fileIn').value='';$('fileIn').click()});
@@ -591,12 +499,10 @@ $('fileIn').addEventListener('change',async function(){
   setStatus('Foto wird verarbeitet …');
   try{var r=await resize(f);var k=STEPS[S.step].key;
     r.ts=Date.now();S.photos[k]=r;if(!S.started)S.started=r.ts;
-    if(k==='plate'){plateRetake=false;S.plateTxt='';S.plateOcr='';S.plateOk=false;save();render();runPlateOcr(await canvasFrom(r.data),'11');return}
     save();render();
     setStatus('✓ Foto gespeichert ('+fmt(r.ts)+'). Weiter mit ▶','ok');}
   catch(e){setStatus('Foto konnte nicht gelesen werden. Bitte erneut aufnehmen.','err')}
 });
-$('plateTxt').addEventListener('input',function(){var v=plateNorm(this.value);if(this.value!==v){var c=this.selectionStart;this.value=v;try{this.setSelectionRange(c,c)}catch(e){}}S.plateTxt=v;if(S.plateOk){S.plateOk=false;render();this.focus()}save();$('btnNext').disabled=!stepDone(S.step)});
 
 /* ---------- XLSX mit Bildern (ohne Fremdbibliothek) ---------- */
 var CRC=(function(){var t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -639,7 +545,7 @@ function buildXlsx(S,endTs){
   // Blatt 1: Ladeliste
   var r=[],row=function(n,cells,ht){r.push('<row r="'+n+'"'+(ht?' ht="'+ht+'" customHeight="1"':'')+'>'+cells.join('')+'</row>')};
   row(1,[cStr('A1','LKW-Verladung – Ladeliste',4)],24);
-  var info=[['Mitarbeiter (Ausweis)',S.emp?S.emp.id:''],['Erfassung Mitarbeiter',S.emp?(S.emp.manual?'von Hand eingegeben':'Ausweis gescannt'):''],['Kennzeichen',plateNorm(S.plateTxt)||'siehe Foto (Blatt "Fotos")'],['Kennzeichen OCR-Vorschlag',S.plateOcr||'nicht erkannt'],
+  var info=[['Mitarbeiter (Ausweis)',S.emp?S.emp.id:''],['Erfassung Mitarbeiter',S.emp?(S.emp.manual?'von Hand eingegeben':'Ausweis gescannt'):''],['Kennzeichen','siehe Foto 1 (Blatt "Fotos")'],
     ['Beginn',S.started],['Ende (FERTIG)',endTs],['Anzahl Kolli',S.kolli.length],['Anzahl Aufträge',A.length],['Aufträge',A.join(', ')]];
   info.forEach(function(it,i){var n=i+3,v=it[1];
     row(n,[cStr('A'+n,it[0],1),(typeof v==='number'&&v>1e11)?cNum('B'+n,serial(v),3):(typeof v==='number'?cNum('B'+n,v):cStr('B'+n,v,2))])});
@@ -721,7 +627,7 @@ async function finish(){
   var ok=await ask('Verladung abschließen?',txt,[{label:'Zurück',value:false},{label:'FERTIG – Speichern',value:true,primary:true}]);
   if(!ok)return;
   stopCamera();
-  var end=Date.now(),plate=plateNorm(S.plateTxt);
+  var end=Date.now(),plate='';
   var name='Verladung_'+stamp(end)+(plate?'_'+plate:'')+'_MA-'+String(S.emp?S.emp.id:'').replace(/[^A-Za-z0-9]/g,'')+'.xlsx';
   var blob=buildXlsx(S,end);
   download(blob,name);                                  // immer im Handy speichern
@@ -897,10 +803,6 @@ $('manualForm').addEventListener('submit',function(e){
       return}
     setEmp(ce.id,true);
   }else addKollo(v,true);
-});
-$('btnPlateOk').addEventListener('click',function(){
-  var v=plateNorm($('plateTxt').value);if(!v){setStatus('Bitte Kennzeichen eintragen.','warn');return}
-  S.plateTxt=v;S.plateOk=true;save();render();beep(true);setStatus('✓ Kennzeichen bestätigt: '+v+'. Weiter mit ▶','ok');
 });
 $('btnEmpHand').addEventListener('click',function(){var i=$('manualInput');i.scrollIntoView({block:'center'});i.focus();
   setStatus('Personalnummer eintippen und mit + bestätigen.')});

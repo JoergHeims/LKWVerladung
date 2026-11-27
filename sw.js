@@ -1,6 +1,6 @@
 // Offline-Cache für die LKW-Verladung
 // Seite: immer zuerst aus dem Netz (damit Updates sofort ankommen), ohne Netz aus dem Cache.
-const CACHE = 'lkw-verladung-v12';
+const CACHE = 'lkw-verladung-v14';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const CDN = ['cdn.jsdelivr.net', 'unpkg.com'];
 self.addEventListener('install', e => {

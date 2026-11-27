@@ -194,7 +194,7 @@ function beep(ok){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
     var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:300;o.type=ok?'sine':'square';
     g.gain.value=0.25;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+(ok?0.12:0.45));}catch(e){}
-  if(navigator.vibrate)navigator.vibrate(ok?80:[200,100,200]);
+  try{if(navigator.vibrate)navigator.vibrate(ok?150:[250,100,250])}catch(e){}
 }
 function flash(ok){var c=$('cam');c.classList.remove('flash-ok','flash-err');void c.offsetWidth;c.classList.add(ok?'flash-ok':'flash-err')}
 function ask(title,text,buttons){
@@ -247,7 +247,7 @@ function render(){
   var last=S.step===STEPS.length-1,nb=$('btnNext');
   nb.textContent=last?'FERTIG':'Weiter ▶';nb.className=last?'done':'primary';
   nb.disabled=!stepDone(S.step);
-  if(scan||live){scanMode=k;if(live&&!stream&&!camStarting)startCamera()}
+  if(scan||live){scanMode=k;if(!stream&&!camStarting)startCamera()}   // Kamera startet automatisch
   else stopCamera();
   if(k==='plate')getOcr().catch(function(){});
 }
@@ -307,7 +307,10 @@ async function startCamera(){
     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
   }catch(e){camStarting=false;setStatus('Kamera nicht verfügbar: Bitte den Kamerazugriff für diese Seite erlauben (Browser-Einstellungen) und neu laden.','err');return}
   camStarting=false;
-  video.srcObject=stream;await video.play();
+  var ck=STEPS[S.step].key;
+  if(!(ck==='emp'||ck==='kolli'||isPlateLive())){stream.getTracks().forEach(function(t){t.stop()});stream=null;return} // Schritt inzwischen gewechselt
+  video.srcObject=stream;
+  try{await video.play()}catch(e){stopCamera();setStatus('Bitte „Kamera starten“ tippen.');return}
   track=stream.getVideoTracks()[0];
   try{track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   show('startBox',false);$('btnPause').disabled=false;$('btnTorch').disabled=false;
@@ -418,7 +421,8 @@ async function addKollo(code,manual){
     busy=false;if(!ok){setStatus('Verworfen: '+code,'warn');return}
   }
   S.kolli.push({code:code,ts:now});save();render();
-  beep(true);flash(true);setStatus('✓ Erfasst: '+code+'  ('+S.kolli.length+')','ok');
+  beep(true);flash(true);pend='';pendN=0;$('prog').textContent='';
+  setStatus('✓ Erfasst: '+code+'  ('+S.kolli.length+' Kolli) – bereit für das nächste Kollo','ok');
 }
 
 /* ---------- Kennzeichen-Texterkennung (OCR) ---------- */
@@ -671,9 +675,9 @@ $('manualForm').addEventListener('submit',function(e){
 });
 $('btnNext').addEventListener('click',function(){
   if(S.step===STEPS.length-1){finish();return}
-  S.step++;save();pend='';pendN=0;plateRetake=false;render();initialStatus();ensureDetectors();
+  S.step++;save();pend='';pendN=0;plateRetake=false;paused=false;$('btnPause').textContent='Pause';render();initialStatus();ensureDetectors();
 });
-$('btnBack').addEventListener('click',function(){if(S.step>0){S.step--;save();pend='';pendN=0;plateRetake=false;render();initialStatus();ensureDetectors()}});
+$('btnBack').addEventListener('click',function(){if(S.step>0){S.step--;save();pend='';pendN=0;plateRetake=false;paused=false;$('btnPause').textContent='Pause';render();initialStatus();ensureDetectors()}});
 $('btnReset').addEventListener('click',async function(){
   var n=S.kolli.length,p=Object.keys(S.photos).length;
   var ok=await ask('Wirklich alles löschen?','Alle Daten dieser Verladung ('+(S.emp?'Mitarbeiter '+S.emp.id+', ':'')+n+' Kolli, '+p+' Fotos) werden unwiderruflich gelöscht. Nicht exportierte Daten gehen verloren.',

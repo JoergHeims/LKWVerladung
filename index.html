@@ -82,7 +82,7 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 </style>
 </head>
 <body>
-<header><h1>LKW-Verladung</h1><button id="btnReset" type="button">Neu / Löschen</button></header>
+<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v7</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
 <div class="steps" id="steps"></div>
 
 <div class="panel">
@@ -109,10 +109,11 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
   <button class="primary big hidden" id="btnPhoto" type="button">📷 Foto aufnehmen</button>
   <button class="hidden" id="btnCamApp" type="button">Stattdessen Kamera-App verwenden</button>
   <input type="file" id="fileIn" accept="image/*" capture="environment" class="hidden">
-  <input class="txt hidden" id="plateTxt" placeholder="Kennzeichen (wird automatisch gelesen)" autocomplete="off">
+  <input class="txt hidden" id="plateTxt" placeholder="Kennzeichen, z. B. BVM146" autocomplete="off" autocapitalize="characters" spellcheck="false">
 
   <div class="status" id="status"></div>
 
+  <button class="big hidden" id="btnEmpHand" type="button">⌨ Ausweis nicht dabei – Nummer eintippen</button>
   <form class="manual hidden" id="manualForm" autocomplete="off">
     <input id="manualInput" placeholder="Manuell eingeben" inputmode="text">
     <button class="primary" type="submit">+</button>
@@ -194,8 +195,9 @@ function beep(ok){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
     var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:300;o.type=ok?'sine':'square';
     g.gain.value=0.25;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+(ok?0.12:0.45));}catch(e){}
-  try{if(navigator.vibrate)navigator.vibrate(ok?150:[250,100,250])}catch(e){}
+  vib(ok?200:[300,120,300]);
 }
+function vib(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
 function flash(ok){var c=$('cam');c.classList.remove('flash-ok','flash-err');void c.offsetWidth;c.classList.add(ok?'flash-ok':'flash-err')}
 function ask(title,text,buttons){
   return new Promise(function(res){
@@ -228,8 +230,8 @@ function render(){
   $('cam').className='cam '+(k==='emp'?'landscape':(k==='plate'?'plate':'portrait'));
   show('cam',scan||live);show('camTools',scan||live);show('manualForm',scan);show('btnPause',k!=='plate');
   $('manualInput').placeholder=k==='emp'?'Personalnummer manuell eingeben':'Kollonummer manuell eingeben';
-  show('btnUndo',k==='kolli');
-  show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id;
+  show('btnUndo',k==='kolli');show('btnEmpHand',k==='emp'&&!S.emp);
+  show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id+(S.emp.manual?' (von Hand eingegeben)':'');
   show('photoBox',photo&&!live);show('btnPhoto',photo);show('btnCamApp',live);show('plateTxt',k==='plate'&&!live);
   if(live){$('btnPhoto').textContent='📷 Kennzeichen aufnehmen';$('btnPhoto').className='primary big'}
   else if(photo){
@@ -301,8 +303,10 @@ async function ensureDetectors(){
   }
   try{await loadZxing();return true}catch(e){return false}
 }
+function cameraWanted(){var k=STEPS[S.step].key;return k==='emp'||k==='kolli'||isPlateLive()}
+var loopId=0;
 async function startCamera(){
-  if(camStarting||stream)return;camStarting=true;
+  if(camStarting||stream||document.visibilityState==='hidden'||!cameraWanted())return;camStarting=true;
   try{
     stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
   }catch(e){camStarting=false;setStatus('Kamera nicht verfügbar: Bitte den Kamerazugriff für diese Seite erlauben (Browser-Einstellungen) und neu laden.','err');return}
@@ -310,8 +314,9 @@ async function startCamera(){
   var ck=STEPS[S.step].key;
   if(!(ck==='emp'||ck==='kolli'||isPlateLive())){stream.getTracks().forEach(function(t){t.stop()});stream=null;return} // Schritt inzwischen gewechselt
   video.srcObject=stream;
-  try{await video.play()}catch(e){stopCamera();setStatus('Bitte „Kamera starten“ tippen.');return}
+  try{await video.play()}catch(e){stopCamera();setStatus('Bitte einmal auf den Bildschirm tippen – die Kamera startet dann.');return}
   track=stream.getVideoTracks()[0];
+  track.addEventListener('ended',function(){restartCamera()});
   try{track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   show('startBox',false);$('btnPause').disabled=false;$('btnTorch').disabled=false;
   for(var i=0;i<4&&!hasTorch;i++){await wait(300);hasTorch=torchOf(track)}
@@ -319,10 +324,32 @@ async function startCamera(){
     if(!detK&&!zx)setStatus('Lade Scanner …');
     if(!await ensureDetectors()){setStatus('Scanner konnte nicht geladen werden. Bitte einmal mit Internet öffnen oder manuell eingeben.','err');return}
   }else ensureDetectors();
-  running=true;paused=false;$('btnPause').textContent='Pause';scanMode=STEPS[S.step].key;initialStatus();loop();
+  if(!stream)return;
+  running=true;paused=false;$('btnPause').textContent='Pause';scanMode=STEPS[S.step].key;initialStatus();loop(++loopId);
 }
+function restartCamera(){stopCamera();if(cameraWanted())setTimeout(startCamera,150)}
+// Kamera freigeben, wenn das Handy gesperrt/die App verlassen wird, und beim Zurückkehren neu starten
+document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState==='hidden')stopCamera();
+  else if(cameraWanted())setTimeout(startCamera,250);
+});
+window.addEventListener('pageshow',function(){if(cameraWanted())setTimeout(startCamera,250)});
+window.addEventListener('focus',function(){if(cameraWanted()&&!stream)setTimeout(startCamera,250)});
+// Jeder Tipp auf den Bildschirm startet die Kamera, falls der Browser den Autostart blockiert hat
+document.addEventListener('pointerdown',function(){if(cameraWanted()&&!stream&&!camStarting)startCamera()},true);
+// Wächter: schwarzes oder eingefrorenes Bild erkennen und Kamera neu starten
+var lastT=-1,stuck=0;
+setInterval(function(){
+  if(document.visibilityState!=='visible')return;
+  if(!cameraWanted()){if(stream)stopCamera();return}
+  if(!stream){if(!camStarting)startCamera();return}
+  var bad=!track||track.readyState==='ended'||video.paused||video.readyState<2;
+  if(!bad&&video.currentTime===lastT)stuck++;else stuck=0;
+  lastT=video.currentTime;
+  if(bad||stuck>=2){stuck=0;restartCamera()}
+},1500);
 function stopCamera(){
-  running=false;
+  running=false;loopId++;
   if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;track=null}
   video.srcObject=null;show('startBox',true);$('btnPause').disabled=true;$('btnTorch').disabled=true;torchOn=false;$('btnTorch').textContent='Licht';
   $('prog').textContent='';
@@ -365,9 +392,9 @@ async function detectOn(src){
     return [(scanMode==='emp'?zx.re:zx.rk).decodeWithState(b).getText()]}catch(e){return []}}
   return [];
 }
-async function loop(){
-  if(!running)return;
-  if(scanMode==='plate'){setTimeout(loop,300);return}
+async function loop(id){
+  if(!running||id!==loopId)return;
+  if(scanMode==='plate'){setTimeout(function(){loop(id)},300);return}
   if(!paused&&!busy&&video.readyState>=2){
     try{
       frameNo++;
@@ -378,7 +405,7 @@ async function loop(){
       else if(Date.now()-pendT>1500){pend='';pendN=0;if(Date.now()-unclearT>1500)$('prog').textContent=''}
     }catch(e){}
   }
-  setTimeout(loop,(detK||detE)?90:200);
+  setTimeout(function(){loop(id)},(detK||detE)?90:200);
 }
 function clean(raw){return String(raw||'').trim().toUpperCase().replace(/^\*|\*$/g,'')}
 async function onRead(raw){
@@ -406,7 +433,7 @@ async function onRead(raw){
 async function setEmp(code,manual){
   if(!code)return;
   if(S.emp&&S.emp.id===code&&!manual)return;
-  S.emp={id:code,ts:Date.now()};if(!S.started)S.started=Date.now();save();
+  S.emp={id:code,ts:Date.now(),manual:!!manual};if(!S.started)S.started=Date.now();save();
   beep(true);flash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
 }
 async function addKollo(code,manual){
@@ -443,20 +470,37 @@ function prep(c){
   var k=255/Math.max(1,mx-mn);for(i=0;i<p.length;i+=4){g=(p[i]-mn)*k;p[i]=p[i+1]=p[i+2]=g}
   x.putImageData(d,0,0);return c;
 }
-var DE=/^([A-Z]{1,3})[ -]+([A-Z]{1,2}) ?(\d{1,4}[EH]?)$/;   // deutsches Kennzeichen, z. B. KL-AB 123
-function fmtDE(v){var m=DE.exec(v);return m?m[1]+'-'+m[2]+' '+m[3]:null}
+// Unterscheidungszeichen deutscher Zulassungsbezirke (Stand Wikipedia, Dez. 2023)
+var KZ=new Set('A AA AB ABG ABI AC AE AH AIB AIC AK ALF ALZ AM AN ANA ANG ANK AP APD ARN ART AS ASL ASZ AT AU AUR AW AZ AZE AÖ B BA BAD BAR BB BBG BBL BC BCH BD BE BED BEL BER BF BGD BGL BH BI BID BIN BIR BIT BIW BK BKS BL BLB BLK BM BN BNA BO BOG BOH BOR BOT BP BR BRA BRB BRG BRK BRL BRV BS BSB BSK BT BTF BUL BW BWL BYL BZ BÖ BÜD BÜR BÜS BÜZ C CA CAS CB CE CHA CLP CLZ CO COC COE CR CUX CW D DA DAH DAN DAU DBR DD DE DEG DEL DGF DH DI DIL DIN DIZ DKB DL DLG DM DN DO DON DS DT DU DUD DW DZ DÜW E EA EB EBE EBN EBS ECK ED EE EF EG EH EI EIC EIL EIN EIS EL EM EMD EMS EN ER ERB ERH ERK ERZ ES ESB ESW EU EW F FB FD FDB FDS FEU FF FFB FG FI FKB FL FLÖ FN FO FOR FR FRG FRI FRW FS FT FTL FW FZ FÜ FÜS G GA GAN GAP GC GD GDB GE GEL GEO GER GF GG GHA GHC GI GK GL GLA GM GMN GN GNT GOA GOH GP GR GRA GRH GRI GRM GRZ GS GT GTH GUB GUN GV GVM GW GZ GÖ GÜ H HA HAB HAL HAM HAS HB HBN HBS HC HCH HD HDH HDL HE HEB HEF HEI HEL HER HET HF HG HGN HGW HH HHM HI HIG HIP HK HL HM HMÜ HN HO HOG HOH HOL HOM HOR HOT HP HR HRO HS HSK HST HU HV HVL HWI HX HY HZ HÖS IGB IK IL ILL IN IZ J JB JE JL JÜL K KA KB KC KE KEH KEL KEM KF KG KH KI KIB KK KL KLE KLZ KM KN KO KR KRU KS KT KU KUS KW KY KYF KÖN KÖT KÖZ KÜN L LA LAN LAU LB LBS LBZ LC LD LDK LDS LE LEO LER LEV LF LG LH LI LIB LIF LIP LK LL LM LN LOS LP LR LRO LSA LSN LSZ LU LUK LUP LWL LÖ LÖB LÜN M MA MAB MAI MAK MAL MB MC MD ME MED MEG MEI MEK MEL MER MET MG MGH MGN MH MHL MI MIL MK MKK ML MM MN MO MOD MOL MON MOS MQ MR MS MSE MSH MSP MST MTK MTL MU MUC MVL MW MY MYK MZ MZG MÜ MÜB MÜL MÜR N NAB NAI NAU NB ND NDH NE NEA NEB NEC NEN NES NEU NEW NF NH NI NK NL NM NMB NMS NOH NOL NOM NOR NP NR NRW NT NU NVP NW NWM NY NZ NÖ OA OAL OB OBB OBG OC OCH OD OE OF OG OH OHA OHV OHZ OK OL OP OPR OS OSL OTW OVI OVL OZ P PA PAF PAN PAR PB PCH PE PEG PF PI PIR PL PLÖ PM PN PR PRÜ PS PW PZ QFT QLB R RA RC RD RDG RE REG REH REI RG RH RI RID RIE RL RM RN RO ROD ROF ROK ROL ROS ROT ROW RP RPL RS RSL RT RU RV RW RZ RÜD RÜG S SAB SAD SAL SAN SAW SB SBG SBK SC SCZ SDH SDL SDT SE SEB SEE SEF SEL SFB SFT SG SGH SH SHA SHG SHK SHL SI SIG SIM SK SL SLE SLF SLG SLK SLN SLS SLZ SLÜ SM SMÜ SN SNH SO SOB SOG SOK SON SP SPB SPN SR SRB SRO ST STA STB STD STE STL STO SU SUL SW SWA SY SZ SZB SÄK SÖM SÜW TBB TDO TE TET TF TG THL THW TIR TO TP TR TS TT TUT TÖL TÜ UE UEM UFF UH UL UM UN USI V VAI VB VEC VER VG VIB VIE VIT VK VOH VR VS W WA WAF WAK WAN WAR WAT WB WBS WDA WE WEL WEN WER WES WF WG WHV WI WIL WIS WIT WIZ WK WL WLG WM WMS WN WND WO WOB WOH WOL WOR WOS WR WRN WS WSF WST WSW WT WTL WTM WUG WUN WUR WW WZ WZL WÜ WÜM X Y Z ZE ZEL ZI ZIG ZP ZR ZS ZW ZZ ÖHR ÜB'.split(' '));
+KZ.forEach(function(c){var n=c.replace(/Ä/g,'A').replace(/Ö/g,'O').replace(/Ü/g,'U');if(n!==c)KZ.add(n)});
+// Formatiert ein deutsches Kennzeichen als "B VM 146" (Stadt, Buchstaben, Ziffern jeweils mit Leerzeichen)
+function fmtDE(v){
+  var s=v.replace(/ /g,''),m=/^([A-Z]{2,5})(\d{1,4})([EH]?)$/.exec(s);if(!m)return null;
+  var L=m[1],hint={},pos=0;
+  v.replace(/(\d.*)$/,'').split(' ').forEach(function(t){if(t){pos+=t.length;hint[pos]=1}});
+  var best=null,bs=-1;
+  for(var c=1;c<=3;c++){
+    var city=L.slice(0,c),rest=L.slice(c);
+    if(rest.length<1||rest.length>2||!KZ.has(city))continue;
+    var sc=(hint[c]?10:0)+c;
+    if(sc>bs){bs=sc;best=city+' '+rest+' '+m[2]+m[3]}
+  }
+  return best;
+}
+// Kennzeichen komplett zusammen und in Großbuchstaben, z. B. BVM146
+function plateNorm(v){return String(v||'').toUpperCase().replace(/[^A-Z0-9ÄÖÜ]/g,'')}
 function pickPlate(text){
   var best='',score=-1;
   String(text||'').toUpperCase().split(/\n+/).forEach(function(l){
     l=l.replace(/[^A-Z0-9 -]/g,' ').replace(/-/g,' ').replace(/\s+/g,' ').trim();if(!l)return;
     var t=l.split(' '),vars=[l];
-    if(t.length>2&&/^[DO0]$/.test(t[0]))vars.push(t.slice(1).join(' '));           // EU-Feld "D" links
+    if(t.length>1&&/^[DO0]$/.test(t[0]))vars.push(t.slice(1).join(' '));           // EU-Feld "D" links
     vars.slice().forEach(function(v){var u=v.split(' ');                            // Plaketten als O/0 gelesen
       for(var j=1;j<u.length-1;j++)if(/^[O0QCG8]$/.test(u[j]))vars.push(u.slice(0,j).concat(u.slice(j+1)).join(' '))});
-    vars.forEach(function(v){
+    vars.forEach(function(v,vi){
       var f=fmtDE(v),sc,out=v;
-      if(f){sc=100+f.length;out=f}
-      else{var L=v.replace(/ /g,'');if(L.length<4||L.length>10||!/[A-Z]/.test(L)||!/\d/.test(L))return;sc=L.length}
+      if(f){sc=100+f.length+(vi>0&&/^[DO0] /.test(l)?5:0);out=f}
+      else{var L=v.replace(/ /g,'');if(L.length<4||L.length>10||!/[A-Z]/.test(L)||!/\d/.test(L))return;sc=L.length;out=v}
       if(sc>score){score=sc;best=out}
     });
   });
@@ -466,7 +510,7 @@ async function runPlateOcr(canvas,psm){
   setStatus('Kennzeichen wird gelesen …');
   var txt='';
   try{var w=await getOcr();await w.setParameters({tessedit_pageseg_mode:psm});
-    var r=await w.recognize(prep(canvas));txt=pickPlate(r.data.text);}
+    var r=await w.recognize(prep(canvas));txt=plateNorm(pickPlate(r.data.text));}
   catch(e){setStatus('Texterkennung nicht verfügbar (beim ersten Mal ist Internet nötig). Bitte Kennzeichen eintippen.','warn');return}
   S.plateOcr=txt;if(txt)S.plateTxt=txt;save();render();
   if(txt){setStatus('Erkannt: '+txt+' – bitte prüfen, ggf. im Feld korrigieren.','warn')}
@@ -516,7 +560,7 @@ $('fileIn').addEventListener('change',async function(){
     setStatus('✓ Foto gespeichert ('+fmt(r.ts)+'). Weiter mit ▶','ok');}
   catch(e){setStatus('Foto konnte nicht gelesen werden. Bitte erneut aufnehmen.','err')}
 });
-$('plateTxt').addEventListener('input',function(){S.plateTxt=this.value.trim().toUpperCase();save();$('btnNext').disabled=!stepDone(S.step)});
+$('plateTxt').addEventListener('input',function(){var v=plateNorm(this.value);if(this.value!==v){var c=this.selectionStart;this.value=v;try{this.setSelectionRange(c,c)}catch(e){}}S.plateTxt=v;save();$('btnNext').disabled=!stepDone(S.step)});
 
 /* ---------- XLSX mit Bildern (ohne Fremdbibliothek) ---------- */
 var CRC=(function(){var t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -559,7 +603,7 @@ function buildXlsx(S,endTs){
   // Blatt 1: Ladeliste
   var r=[],row=function(n,cells,ht){r.push('<row r="'+n+'"'+(ht?' ht="'+ht+'" customHeight="1"':'')+'>'+cells.join('')+'</row>')};
   row(1,[cStr('A1','LKW-Verladung – Ladeliste',4)],24);
-  var info=[['Mitarbeiter (Ausweis)',S.emp?S.emp.id:''],['Kennzeichen',S.plateTxt||'siehe Foto (Blatt "Fotos")'],['Kennzeichen OCR-Vorschlag',S.plateOcr||'nicht erkannt'],
+  var info=[['Mitarbeiter (Ausweis)',S.emp?S.emp.id:''],['Erfassung Mitarbeiter',S.emp?(S.emp.manual?'von Hand eingegeben':'Ausweis gescannt'):''],['Kennzeichen',plateNorm(S.plateTxt)||'siehe Foto (Blatt "Fotos")'],['Kennzeichen OCR-Vorschlag',S.plateOcr||'nicht erkannt'],
     ['Beginn',S.started],['Ende (FERTIG)',endTs],['Anzahl Kolli',S.kolli.length],['Anzahl Aufträge',A.length],['Aufträge',A.join(', ')]];
   info.forEach(function(it,i){var n=i+3,v=it[1];
     row(n,[cStr('A'+n,it[0],1),(typeof v==='number'&&v>1e11)?cNum('B'+n,serial(v),3):(typeof v==='number'?cNum('B'+n,v):cStr('B'+n,v,2))])});
@@ -629,25 +673,205 @@ function buildXlsx(S,endTs){
 window.__buildXlsx=buildXlsx;
 
 function stamp(ts){var d=new Date(ts),p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())}
+// Datei-Paket zum Teilen. Chrome auf Android lässt Excel-Dateien (.xlsx) beim Teilen nicht zu –
+// dann wird die Excel-Datei gespeichert und zusätzlich Ladeliste (CSV) + Fotos (JPG) geteilt.
+function csvFor(st,name){
+  var q=function(v){v=String(v==null?'':v);return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  var L=[['Nr','Kollonummer','Auftrag','Datum / Uhrzeit Scan','Mitarbeiter','Kennzeichen'].join(';')];
+  st.kolli.forEach(function(x,i){L.push([i+1,x.code,auftrag(x.code),fmt(x.ts),st.emp?st.emp.id:'',plateNorm(st.plateTxt)].map(q).join(';'))});
+  return new File(['\ufeff'+L.join('\r\n')+'\r\n'],name.replace(/\.xlsx$/,'')+'_Ladeliste.csv',{type:'text/csv'});
+}
+function photoFiles(st,name){
+  var base=name.replace(/\.xlsx$/,''),out=[],n={plate:'1_Kennzeichen',open1:'2_LKW_vorher',open2:'3_LKW_nachher'};
+  Object.keys(n).forEach(function(k){var p=st.photos[k];if(!p)return;
+    var bin=atob(p.data.split(',')[1]),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    out.push(new File([u],base+'_'+n[k]+'.jpg',{type:'image/jpeg'}))});
+  return out;
+}
+function summaryText(st,name){
+  return 'LKW-Verladung '+name+'\nMitarbeiter: '+(st.emp?st.emp.id:'–')+'\nKennzeichen: '+(plateNorm(st.plateTxt)||'–')+
+    '\nKolli ('+st.kolli.length+'):\n'+st.kolli.map(function(x){return x.code}).join('\n');
+}
+function canFiles(f){try{return !!(navigator.canShare&&navigator.canShare({files:f}))}catch(e){return false}}
+function download(blob,name){
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
+}
+// Teilen mit Rückfall-Stufen; gibt 'ok' | 'abort' | 'none' zurück und meldet Fehler sichtbar
+async function shareExport(X){
+  var tries=[];
+  if(canFiles([X.file]))tries.push({files:[X.file],title:X.name,text:X.name});
+  var alt=[X.csv].concat(X.photos);
+  if(canFiles(alt))tries.push({files:alt,title:X.name,text:summaryText(X.st,X.name)});
+  else if(canFiles([X.csv]))tries.push({files:[X.csv],title:X.name,text:summaryText(X.st,X.name)});
+  if(navigator.share)tries.push({title:X.name,text:summaryText(X.st,X.name)});
+  if(!tries.length){setStatus('Teilen wird von diesem Browser nicht unterstützt. Die Excel-Datei liegt im Ordner „Downloads“.','err');return 'none'}
+  for(var i=0;i<tries.length;i++){
+    try{await navigator.share(tries[i]);X.sharedWhat=tries[i].files?(tries[i].files[0]===X.file?'xlsx':'csv'):'text';return 'ok'}
+    catch(e){if(e&&e.name==='AbortError')return 'abort';
+      setStatus('Teilen fehlgeschlagen ('+(e&&e.name||'Fehler')+') – versuche Alternative …','warn')}
+  }
+  setStatus('Teilen nicht möglich. Die Excel-Datei liegt im Ordner „Downloads“.','err');return 'none';
+}
 async function finish(){
   var miss=[];if(!S.emp)miss.push('Mitarbeiterausweis');if(!S.photos.plate)miss.push('Foto Kennzeichen');
   if(!S.photos.open1)miss.push('Foto LKW vorher');if(!S.kolli.length)miss.push('Kolli');if(!S.photos.open2)miss.push('Foto LKW nachher');
   var txt='Mitarbeiter '+(S.emp?S.emp.id:'–')+', '+S.kolli.length+' Kolli, '+Object.keys(S.photos).length+' Fotos.'+(miss.length?' Es fehlt: '+miss.join(', ')+'.':'')+' Jetzt als Excel-Datei exportieren?';
   var ok=await ask('Verladung abschließen?',txt,[{label:'Zurück',value:false},{label:'FERTIG – Exportieren',value:true,primary:true}]);
   if(!ok)return;
-  var end=Date.now(),plate=(S.plateTxt||'').replace(/[^A-Z0-9]/g,'');
+  stopCamera();
+  var end=Date.now(),plate=plateNorm(S.plateTxt);
   var name='Verladung_'+stamp(end)+(plate?'_'+plate:'')+'_MA-'+String(S.emp?S.emp.id:'').replace(/[^A-Za-z0-9]/g,'')+'.xlsx';
-  var blob=buildXlsx(S,end),file=null;try{file=new File([blob],name,{type:blob.type})}catch(e){}
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
-  var share=file&&navigator.canShare&&navigator.canShare({files:[file]});
-  var ch=await ask('Verladung exportiert',name+' wurde im Ordner "Downloads" gespeichert.',
-    (share?[{label:'Teilen …',value:'share',primary:true}]:[]).concat([{label:'Fertig',value:'ok'}]));
-  if(ch==='share'){try{await navigator.share({files:[file],title:name})}catch(e){}}
+  var blob=buildXlsx(S,end),file;
+  try{file=new File([blob],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}catch(e){file=blob}
+  var X={st:S,name:name,blob:blob,file:file,csv:csvFor(S,name),photos:photoFiles(S,name)};
+  var xlsxShare=canFiles([file]);                    // iPhone: ja; Android-Chrome: meist nein
+  // 1) iPhone & Co.: Excel sofort teilen (direkt nach dem Tippen)
+  var shareP=xlsxShare?shareExport(X):Promise.resolve('later');
+  // 2) Parallel automatisch in OneDrive speichern
+  var odP=(async function(){
+    if(!odOn())return {off:true};
+    try{await qAdd({name:name,blob:blob,ts:end})}catch(e){}
+    return await odFlush();
+  })();
+  // 3) Android: Excel-Datei immer zuerst im Handy (Ordner „Downloads“) speichern
+  if(!xlsxShare)download(blob,name);
+  setStatus('Speichere '+name+' …');
+  var sh=await shareP,od=await odP;
+  S.exported=name;save();
+  // 4) Abschluss-Dialog – „Teilen“ ist ein eigener Tipp und funktioniert dadurch auch auf Android zuverlässig
+  while(true){
+    var msg=[];
+    if(!xlsxShare)msg.push('✓ Excel-Datei im Ordner „Downloads“ gespeichert.');
+    if(od.off){}else if(od.login)msg.push('Noch nicht in OneDrive: bitte einmalig anmelden – danach wird automatisch hochgeladen.');
+    else if(od.open)msg.push('OneDrive-Upload noch offen (kein Netz?). Wird automatisch nachgeholt.');
+    else msg.push('✓ In OneDrive gespeichert (Ordner „'+ONEDRIVE.folder+'“).');
+    if(sh==='ok')msg.push(X.sharedWhat==='xlsx'?'✓ Excel-Datei geteilt.':(X.sharedWhat==='csv'?'✓ Ladeliste (CSV) und Fotos geteilt. Die Excel-Datei liegt in „Downloads“.':'✓ Kolli-Liste als Text geteilt.'));
+    else if(!xlsxShare)msg.push('Jetzt „Teilen“ tippen'+(canFiles([X.csv])?' – Android gibt Ladeliste (CSV) und Fotos weiter.':'.'));
+    var btns=[];
+    if(od.login)btns.push({label:'Bei OneDrive anmelden',value:'login'});
+    btns.push({label:'📤 Teilen',value:'share',primary:sh!=='ok'});
+    btns.push({label:'Excel nochmal speichern',value:'dl'});
+    btns.push({label:'Weiter',value:'ok',primary:sh==='ok'});
+    var ch=await ask(name,msg.join(' '),btns);
+    if(ch==='login'){odLogin();return}
+    if(ch==='dl'){download(blob,name);xlsxShare=false;continue}
+    if(ch==='share'){sh=await shareExport(X);continue}
+    break;
+  }
+  await askNew();
+}
+async function askNew(){
   var nw=await ask('Neue Verladung starten?','Die Daten dieser Verladung werden auf dem Handy gelöscht. Die exportierte Datei bleibt erhalten.',
     [{label:'Behalten',value:false},{label:'Neue Verladung',value:true,primary:true}]);
-  if(nw){S=blank();save();stopCamera();render();initialStatus()}else setStatus('Export abgeschlossen: '+name,'ok');
+  if(nw){S=blank();save();stopCamera();render();initialStatus();startCamera()}else setStatus('Export abgeschlossen: '+(S.exported||''),'ok');
 }
+
+/* ---------- OneDrive (Microsoft 365) ----------
+   Einmalig von der IT einzutragen (App-Registrierung in Microsoft Entra ID, Plattform "Single-page application",
+   Redirect-URI = Adresse dieser App, z. B. https://joergheims.github.io/lkw-verladung/ ). */
+var ONEDRIVE={
+  clientId:'',                       // Anwendungs-ID (Client-ID) der App-Registrierung
+  tenant:'gebr-pfeiffer.com',        // Mandant
+  drive:'/me/drive',                 // '/me/drive' = OneDrive des angemeldeten Mitarbeiters; SharePoint: '/drives/<Laufwerks-ID>'
+  folder:'LKW-Verladungen'           // Zielordner (wird automatisch angelegt)
+};
+var OD_KEY='lkwVerladung.od';
+function odOn(){return !!ONEDRIVE.clientId}
+function odScope(){return (ONEDRIVE.drive.indexOf('/me/')===0?'Files.ReadWrite':'Files.ReadWrite.All Sites.ReadWrite.All')+' offline_access openid profile User.Read'}
+function odAuth(){return 'https://login.microsoftonline.com/'+ONEDRIVE.tenant+'/oauth2/v2.0/'}
+function odRedirect(){return location.origin+location.pathname.replace(/index\.html$/,'')}
+function odGet(){try{return JSON.parse(localStorage.getItem(OD_KEY))||{}}catch(e){return {}}}
+function odSet(o){localStorage.setItem(OD_KEY,JSON.stringify(o))}
+function b64url(u){var s='';u=new Uint8Array(u);for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function odLogin(){
+  var v=b64url(crypto.getRandomValues(new Uint8Array(48))),st=b64url(crypto.getRandomValues(new Uint8Array(16)));
+  var ch=b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  var o=odGet();o.verifier=v;o.state=st;odSet(o);save();
+  location.assign(odAuth()+'authorize?'+new URLSearchParams({client_id:ONEDRIVE.clientId,response_type:'code',redirect_uri:odRedirect(),
+    response_mode:'query',scope:odScope(),state:st,code_challenge:ch,code_challenge_method:'S256',prompt:'select_account'}));
+}
+async function odTokenReq(params){
+  params.client_id=ONEDRIVE.clientId;params.scope=odScope();
+  var r=await fetch(odAuth()+'token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(params)});
+  var j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||('HTTP '+r.status));
+  var o=odGet();o.access=j.access_token;o.exp=Date.now()+(j.expires_in-60)*1000;if(j.refresh_token)o.refresh=j.refresh_token;
+  delete o.verifier;delete o.state;odSet(o);return o.access;
+}
+async function odHandleRedirect(){
+  var q=new URLSearchParams(location.search);if(!q.get('code')&&!q.get('error'))return false;
+  history.replaceState(null,'',odRedirect());
+  var o=odGet();
+  if(q.get('error')){setStatus('OneDrive-Anmeldung abgebrochen: '+(q.get('error_description')||q.get('error')),'warn');return true}
+  if(!o.state||q.get('state')!==o.state){setStatus('OneDrive-Anmeldung ungültig – bitte erneut anmelden.','warn');return true}
+  try{
+    await odTokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:odRedirect(),code_verifier:o.verifier});
+    try{var me=await (await fetch('https://graph.microsoft.com/v1.0/me?$select=displayName,userPrincipalName',{headers:{Authorization:'Bearer '+odGet().access}})).json();
+      var n=odGet();n.user=me.displayName||me.userPrincipalName||'';odSet(n)}catch(e){}
+    setStatus('✓ Mit OneDrive verbunden.','ok');
+  }catch(e){setStatus('OneDrive-Anmeldung fehlgeschlagen: '+e.message,'err')}
+  return true;
+}
+async function odToken(){
+  var o=odGet();
+  if(o.access&&o.exp>Date.now())return o.access;
+  if(o.refresh){try{return await odTokenReq({grant_type:'refresh_token',refresh_token:o.refresh})}catch(e){var x=odGet();delete x.refresh;delete x.access;odSet(x)}}
+  return null;
+}
+function odUrl(name){return 'https://graph.microsoft.com/v1.0'+ONEDRIVE.drive+'/root:/'+ONEDRIVE.folder.split('/').map(encodeURIComponent).join('/')+'/'+encodeURIComponent(name)+':'}
+async function odUpload(name,blob,tok){
+  if(blob.size<=4000000){
+    var r=await fetch(odUrl(name)+'/content',{method:'PUT',headers:{Authorization:'Bearer '+tok,'Content-Type':blob.type||'application/octet-stream'},body:blob});
+    if(!r.ok)throw new Error('HTTP '+r.status);return;
+  }
+  var s=await fetch(odUrl(name)+'/createUploadSession',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({item:{'@microsoft.graph.conflictBehavior':'rename'}})});
+  if(!s.ok)throw new Error('HTTP '+s.status);var url=(await s.json()).uploadUrl,CH=3276800;
+  for(var i=0;i<blob.size;i+=CH){
+    var e=Math.min(blob.size,i+CH),rr=await fetch(url,{method:'PUT',headers:{'Content-Range':'bytes '+i+'-'+(e-1)+'/'+blob.size},body:blob.slice(i,e)});
+    if(!rr.ok&&rr.status!==202)throw new Error('HTTP '+rr.status);
+  }
+}
+// Warteschlange (IndexedDB): Dateien bleiben gespeichert, bis der Upload geklappt hat
+function qDb(){return new Promise(function(res,rej){var r=indexedDB.open('lkwVerladungQueue',1);r.onupgradeneeded=function(){r.result.createObjectStore('files',{keyPath:'name'})};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
+async function qOp(mode,fn){var db=await qDb();return new Promise(function(res,rej){var t=db.transaction('files',mode),st=t.objectStore('files'),r=fn(st);t.oncomplete=function(){res(r&&r.result)};t.onerror=function(){rej(t.error)}})}
+function qAdd(it){return qOp('readwrite',function(s){return s.put(it)})}
+function qDel(n){return qOp('readwrite',function(s){return s.delete(n)})}
+function qAll(){return qOp('readonly',function(s){return s.getAll()})}
+var flushing=false;
+async function odFlush(){
+  if(!odOn()||flushing)return {ok:0,open:0,login:false};
+  flushing=true;var ok=0,open=0,login=false;
+  try{
+    var items=await qAll()||[];open=items.length;
+    if(items.length){
+      var tok=await odToken();
+      if(!tok)login=true;
+      else for(var i=0;i<items.length;i++){
+        try{await odUpload(items[i].name,items[i].blob,tok);await qDel(items[i].name);ok++;open--}catch(e){}
+      }
+    }
+  }catch(e){}
+  flushing=false;odBadge(open,login);return {ok:ok,open:open,login:login};
+}
+function odBadge(open,login){
+  var b=$('btnCloud');show('btnCloud',odOn());if(!odOn())return;
+  var o=odGet(),con=!!(o.refresh||o.access);
+  b.textContent=!con?'☁ Anmelden':(open?'☁ '+open+' offen':'☁ ✓');
+  b.style.background=(!con||open)?'#b06000':'transparent';
+}
+$('btnCloud').addEventListener('click',async function(){
+  var o=odGet();
+  if(!(o.refresh||o.access)){
+    if(await ask('OneDrive verbinden','Einmalig mit dem Microsoft-Konto anmelden. Danach werden alle Verladungen automatisch in OneDrive gespeichert.',
+      [{label:'Abbrechen',value:false},{label:'Anmelden',value:true,primary:true}]))odLogin();
+    return;
+  }
+  var r=await odFlush();
+  var c=await ask('OneDrive','Verbunden'+(odGet().user?' als '+odGet().user:'')+'. Zielordner: '+ONEDRIVE.folder+'.'+(r.ok?' '+r.ok+' Datei(en) jetzt hochgeladen.':'')+(r.open?' '+r.open+' Datei(en) noch offen.':''),
+    [{label:'Abmelden',value:'out'},{label:'OK',value:'ok',primary:true}]);
+  if(c==='out'){localStorage.removeItem(OD_KEY);odBadge(0,false)}
+});
+window.addEventListener('online',function(){odFlush()});
 
 /* ---------- Events ---------- */
 $('btnStart').addEventListener('click',startCamera);
@@ -666,13 +890,23 @@ $('list').addEventListener('click',async function(e){
   if(await ask('Eintrag löschen?',c,[{label:'Abbrechen',value:false},{label:'Löschen',value:true,danger:true}])){S.kolli.splice(i,1);save();lastCode='';render();setStatus('Gelöscht: '+c,'warn')}
 });
 $('manualForm').addEventListener('submit',function(e){
-  e.preventDefault();var v=clean($('manualInput').value);$('manualInput').value='';if(!v)return;
+  e.preventDefault();var raw=$('manualInput').value.trim();var v=clean(raw);$('manualInput').value='';if(!v)return;
+  if(STEPS[S.step].key==='emp')$('manualInput').dataset.raw=raw.replace(/^\*|\*$/g,'');
   if(STEPS[S.step].key==='emp'){
+    v=$('manualInput').dataset.raw||v;$('manualInput').dataset.raw='';
     var ce=checkEmp(v,false);
-    if(ce.err){beep(false);setStatus('Personalnummer nicht plausibel ('+ce.err+'): '+v,'err');return}
+    if(ce.err){
+      // Von Hand immer möglich: bei auffälligem Format nur nachfragen, nicht blockieren
+      if(/Kollonummer/.test(ce.err)){beep(false);setStatus('Das ist eine Kollonummer, keine Personalnummer: '+v,'err');return}
+      busy=true;ask('Personalnummer prüfen','„'+v+'“ sieht ungewöhnlich aus ('+ce.err+'). Trotzdem übernehmen?',
+        [{label:'Korrigieren',value:false},{label:'Übernehmen',value:true,primary:true}]).then(function(ok){busy=false;
+          if(ok)setEmp(v,true);else{$('manualInput').value=v;$('manualInput').focus()}});
+      return}
     setEmp(ce.id,true);
   }else addKollo(v,true);
 });
+$('btnEmpHand').addEventListener('click',function(){var i=$('manualInput');i.scrollIntoView({block:'center'});i.focus();
+  setStatus('Personalnummer eintippen und mit + bestätigen.')});
 $('btnNext').addEventListener('click',function(){
   if(S.step===STEPS.length-1){finish();return}
   S.step++;save();pend='';pendN=0;plateRetake=false;paused=false;$('btnPause').textContent='Pause';render();initialStatus();ensureDetectors();
@@ -689,6 +923,12 @@ window.addEventListener('beforeunload',save);
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(function(){})}
 render();initialStatus();
 if(S.emp||S.kolli.length||Object.keys(S.photos).length)setStatus('Laufende Verladung wiederhergestellt ('+S.kolli.length+' Kolli).');
+startCamera();                                        // Kamera sofort beim Aufruf starten
+(async function(){
+  var back=await odHandleRedirect();
+  var r=await odFlush();
+  if(back&&S.exported&&r&&r.ok){await ask('OneDrive','✓ '+S.exported+' wurde in OneDrive gespeichert.',[{label:'Weiter',value:1,primary:true}]);askNew()}
+})();
 })();
 </script>
 </body>

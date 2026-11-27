@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="de" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b3d6e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>LKW-Verladung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--fg:#14202b;--muted:#5b6b7a;--brand:#0b3d6e;--ok:#1e8e3e;--err:#c5221f;--warn:#b06000;--line:#d6dce3}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1720;--card:#18232f;--fg:#e8edf2;--muted:#9aa9b8;--line:#2a3a4a}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+header{background:var(--brand);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+header h1{font-size:18px;margin:0}
+header button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);padding:6px 10px;font-size:13px}
+.steps{display:flex;gap:4px;padding:8px 10px;overflow-x:auto}
+.steps span{flex:1;min-width:52px;text-align:center;font-size:11px;padding:6px 2px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--muted);line-height:1.2}
+.steps span.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.steps span.cur{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+.panel{padding:0 10px 10px;flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+h2{font-size:18px;margin:6px 0 0}
+p.info{margin:0;color:var(--muted);font-size:14px}
+.cam{position:relative;background:#000;height:42vh;width:100%;overflow:hidden;border-radius:10px;flex:none}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam .frame{position:absolute;border:3px solid rgba(255,255,255,.85);border-radius:10px;pointer-events:none;box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
+.cam.portrait .frame{top:6%;bottom:6%;left:30%;right:30%}
+.cam.landscape .frame{top:30%;bottom:30%;left:7%;right:7%}
+.cam.plate .frame{top:37%;bottom:37%;left:5%;right:5%}
+.cam.plate .line{display:none}
+.cam .line{position:absolute;background:rgba(255,40,40,.85);pointer-events:none}
+.cam.portrait .line{top:8%;bottom:8%;left:50%;width:2px;margin-left:-1px}
+.cam.landscape .line{left:9%;right:9%;top:50%;height:2px;margin-top:-1px}
+.cam .prog{position:absolute;top:8px;inset-inline:0;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 2px #000}
+.cam .start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.flash-ok{animation:fok .5s}.flash-err{animation:ferr .7s}
+@keyframes fok{0%{box-shadow:inset 0 0 0 12px var(--ok)}100%{box-shadow:inset 0 0 0 0 transparent}}
+@keyframes ferr{0%{box-shadow:inset 0 0 0 12px var(--err)}100%{box-shadow:inset 0 0 0 0 transparent}}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+button{font:inherit;font-size:15px;border-radius:10px;padding:12px 8px;background:var(--card);color:var(--fg);border:1px solid var(--line)}
+button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+button.big{font-size:18px;font-weight:700;padding:16px}
+button.done{background:var(--ok);color:#fff;border-color:var(--ok);font-size:20px;font-weight:700;padding:16px;letter-spacing:1px}
+button.danger{color:var(--err);border-color:var(--err)}
+button:disabled{opacity:.45}
+.status{padding:10px 12px;border-radius:10px;font-weight:600;min-height:44px;background:var(--card);border:1px solid var(--line)}
+.status.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+.status.err{background:var(--err);color:#fff;border-color:var(--err)}
+.status.warn{background:var(--warn);color:#fff;border-color:var(--warn)}
+form.manual{display:flex;gap:8px}
+form.manual input,input.txt{flex:1;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);text-transform:uppercase;min-width:0}
+.photo{background:var(--card);border:1px dashed var(--line);border-radius:10px;min-height:30vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.photo img{max-width:100%;max-height:45vh;display:block}
+.photo .ph{color:var(--muted);padding:20px;text-align:center}
+.big-val{font-size:22px;font-weight:700;font-family:ui-monospace,Consolas,monospace;text-align:center;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+ol.list{list-style:none;margin:0;padding:0}
+ol.list li{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
+ol.list .n{color:var(--muted);font-size:13px;min-width:30px;text-align:end}
+ol.list .code{flex:1;font-family:ui-monospace,Consolas,monospace;font-size:17px;font-weight:600}
+ol.list button{padding:6px 10px;font-size:13px;color:var(--err)}
+.empty{color:var(--muted);text-align:center;padding:14px}
+.sum{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.sum div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.sum div:last-child{border-bottom:0}
+.sum b{text-align:end}
+footer{padding:10px;border-top:1px solid var(--line);background:var(--bg);display:flex;gap:8px}
+footer button{flex:1}
+footer button.back{flex:0 0 30%}
+dialog{border:0;border-radius:14px;padding:18px;max-width:92vw;background:var(--card);color:var(--fg)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog h2{margin:0 0 8px;font-size:19px}
+dialog .row{margin-top:14px}
+dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>LKW-Verladung</h1><button id="btnReset" type="button">Neu / Löschen</button></header>
+<div class="steps" id="steps"></div>
+
+<div class="panel">
+  <h2 id="title"></h2>
+  <p class="info" id="info"></p>
+
+  <!-- Scanner (Schritt 1 und 4) -->
+  <div class="cam hidden" id="cam">
+    <video id="video" playsinline muted></video>
+    <div class="frame"></div><div class="line"></div><div class="prog" id="prog"></div>
+    <div class="start" id="startBox"><button class="primary" id="btnStart" type="button">Kamera starten</button></div>
+  </div>
+  <div class="row hidden" id="camTools">
+    <button id="btnPause" type="button" disabled>Pause</button>
+    <button id="btnTorch" type="button" disabled>Licht</button>
+    <button id="btnUndo" type="button" class="hidden" disabled>Letzten löschen</button>
+  </div>
+
+  <!-- Mitarbeiter -->
+  <div class="big-val hidden" id="empVal"></div>
+
+  <!-- Foto -->
+  <div class="photo hidden" id="photoBox"><div class="ph" id="photoPh"></div><img id="photoImg" class="hidden" alt="Foto"></div>
+  <button class="primary big hidden" id="btnPhoto" type="button">📷 Foto aufnehmen</button>
+  <button class="hidden" id="btnCamApp" type="button">Stattdessen Kamera-App verwenden</button>
+  <input type="file" id="fileIn" accept="image/*" capture="environment" class="hidden">
+  <input class="txt hidden" id="plateTxt" placeholder="Kennzeichen (wird automatisch gelesen)" autocomplete="off">
+
+  <div class="status" id="status"></div>
+
+  <form class="manual hidden" id="manualForm" autocomplete="off">
+    <input id="manualInput" placeholder="Manuell eingeben" inputmode="text">
+    <button class="primary" type="submit">+</button>
+  </form>
+
+  <ol class="list hidden" id="list"></ol><div class="empty hidden" id="empty">Noch keine Kolli gescannt.</div>
+  <div class="sum hidden" id="sum"></div>
+</div>
+
+<footer><button class="back" id="btnBack" type="button">◀ Zurück</button><button class="primary" id="btnNext" type="button">Weiter ▶</button></footer>
+
+<dialog id="dlg"><h2 id="dlgTitle"></h2><div id="dlgText"></div><div class="row" id="dlgButtons"></div></dialog>
+
+<script>
+(function(){
+'use strict';
+var STORE='lkwVerladung.v1';
+var PATTERN=/^\d{8}-GP-\d{3}$/;          // Kollonummer, z. B. 27006345-GP-010
+var CONFIRM_KOLLI=3,CONFIRM_EMP=2;
+var STEPS=[
+  {key:'emp',  short:'Ausweis',     title:'1. Mitarbeiterausweis scannen', info:'Barcode auf dem Mitarbeiterausweis in den Rahmen halten.'},
+  {key:'plate',short:'Kennzeichen', title:'2. Kennzeichen aufnehmen',       info:'Kennzeichen in den Rahmen halten und aufnehmen. Es wird automatisch gelesen – bitte prüfen und ggf. korrigieren.'},
+  {key:'open1',short:'LKW vorher',  title:'3. Foto vom geöffneten LKW',    info:'Den geöffneten LKW vor dem Beladen fotografieren.'},
+  {key:'kolli',short:'Kolli',       title:'4. Kolli scannen',              info:'Jedes Kollo scannen, das auf den LKW gestellt wird.'},
+  {key:'open2',short:'LKW nachher', title:'5. Foto vom beladenen LKW',     info:'Zum Abschluss den geöffneten, beladenen LKW fotografieren.'}
+];
+var S=load();
+function blank(){return {step:0,started:null,emp:null,plateTxt:'',plateOcr:'',photos:{},kolli:[]}}
+function load(){try{var s=JSON.parse(localStorage.getItem(STORE));if(s&&s.kolli)return s}catch(e){}return blank()}
+function save(){
+  try{localStorage.setItem(STORE,JSON.stringify(S));return true}
+  catch(e){setStatus('Achtung: Speicher voll – Daten bleiben nur bis zum Schließen der App erhalten. Bitte zeitnah FERTIG drücken.','warn');return false}
+}
+var $=function(id){return document.getElementById(id)};
+function show(id,on){$(id).classList.toggle('hidden',!on)}
+function setStatus(t,cls){$('status').textContent=t;$('status').className='status'+(cls?' '+cls:'')}
+function fmt(ts){var d=new Date(ts),p=function(n){return String(n).padStart(2,'0')};return p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+function auftrag(c){var m=/^(\d{8})/.exec(c);return m?m[1]:''}
+
+/* ---------- Ton / Dialog ---------- */
+var actx=null;
+function beep(ok){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:300;o.type=ok?'sine':'square';
+    g.gain.value=0.25;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+(ok?0.12:0.45));}catch(e){}
+  if(navigator.vibrate)navigator.vibrate(ok?80:[200,100,200]);
+}
+function flash(ok){var c=$('cam');c.classList.remove('flash-ok','flash-err');void c.offsetWidth;c.classList.add(ok?'flash-ok':'flash-err')}
+function ask(title,text,buttons){
+  return new Promise(function(res){
+    var d=$('dlg');$('dlgTitle').textContent=title;$('dlgText').textContent=text;
+    var row=$('dlgButtons');row.innerHTML='';
+    buttons.forEach(function(b){
+      var el=document.createElement('button');el.type='button';el.textContent=b.label;
+      if(b.primary)el.className='primary';if(b.danger)el.className='dangerfill';
+      el.addEventListener('click',function(){d.close();res(b.value)});row.appendChild(el);
+    });
+    d.showModal();var f=row.querySelector('button');if(f)f.focus();
+  });
+}
+
+/* ---------- Ansicht ---------- */
+function stepDone(i){
+  var k=STEPS[i].key;
+  if(k==='emp')return !!S.emp;
+  if(k==='kolli')return S.kolli.length>0;
+  if(k==='plate')return !!S.photos.plate&&!!S.plateTxt;
+  return !!S.photos[k];
+}
+function render(){
+  var st=STEPS[S.step],k=st.key;
+  $('steps').innerHTML='';
+  STEPS.forEach(function(x,i){var e=document.createElement('span');e.textContent=(i+1)+' '+x.short;
+    e.className=i===S.step?'cur':(stepDone(i)?'done':'');$('steps').appendChild(e)});
+  $('title').textContent=st.title;$('info').textContent=st.info;
+  var live=isPlateLive(),scan=(k==='emp'||k==='kolli'),photo=!scan;
+  show('cam',scan||live);show('camTools',scan||live);show('manualForm',scan);show('btnPause',k!=='plate');
+  $('cam').className='cam '+(k==='emp'?'landscape':(k==='plate'?'plate':'portrait'));
+  $('manualInput').placeholder=k==='emp'?'Personalnummer manuell eingeben':'Kollonummer manuell eingeben';
+  show('btnUndo',k==='kolli');
+  show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id;
+  show('photoBox',photo&&!live);show('btnPhoto',photo);show('btnCamApp',live);show('plateTxt',k==='plate'&&!live);
+  if(live){$('btnPhoto').textContent='📷 Kennzeichen aufnehmen';$('btnPhoto').className='primary big'}
+  else if(photo){
+    var p=S.photos[k];
+    show('photoImg',!!p);show('photoPh',!p);
+    if(p){$('photoImg').src=p.data}else{$('photoImg').removeAttribute('src');$('photoPh').textContent='Noch kein Foto'}
+    $('btnPhoto').textContent=p?(k==='plate'?'📷 Kennzeichen neu aufnehmen':'📷 Foto wiederholen'):'📷 Foto aufnehmen';
+    $('btnPhoto').className=p?'big':'primary big';
+  }
+  $('plateTxt').value=S.plateTxt||'';
+  show('list',k==='kolli');show('empty',k==='kolli'&&!S.kolli.length);
+  if(k==='kolli')renderList();
+  show('sum',k==='open2');if(k==='open2')renderSum();
+  $('btnBack').disabled=S.step===0;
+  var last=S.step===STEPS.length-1,nb=$('btnNext');
+  nb.textContent=last?'FERTIG':'Weiter ▶';nb.className=last?'done':'primary';
+  nb.disabled=!stepDone(S.step);
+  if(scan||live){scanMode=k;if(live&&!stream&&!camStarting)startCamera()}
+  else stopCamera();
+  if(k==='plate')getOcr().catch(function(){});
+}
+function renderList(){
+  var L=$('list');L.innerHTML='';
+  for(var i=S.kolli.length-1;i>=0;i--){
+    var li=document.createElement('li');
+    var n=document.createElement('span');n.className='n';n.textContent=(i+1)+'.';
+    var c=document.createElement('span');c.className='code';c.textContent=S.kolli[i].code;
+    var b=document.createElement('button');b.type='button';b.textContent='Löschen';b.dataset.idx=i;
+    li.appendChild(n);li.appendChild(c);li.appendChild(b);L.appendChild(li);
+  }
+  $('btnUndo').disabled=!S.kolli.length;
+  $('title').textContent=STEPS[3].title+' ('+S.kolli.length+')';
+}
+function renderSum(){
+  var a={};S.kolli.forEach(function(x){var o=auftrag(x.code);if(o)a[o]=1});
+  var rows=[['Mitarbeiter',S.emp?S.emp.id:'–'],['Kennzeichen',S.plateTxt||'siehe Foto'],['Beginn',S.started?fmt(S.started):'–'],
+    ['Kolli',String(S.kolli.length)],['Aufträge',Object.keys(a).length+''],['Fotos',Object.keys(S.photos).length+' von 3']];
+  $('sum').innerHTML='';
+  rows.forEach(function(r){var d=document.createElement('div'),s=document.createElement('span'),b=document.createElement('b');
+    s.textContent=r[0];b.textContent=r[1];d.appendChild(s);d.appendChild(b);$('sum').appendChild(d)});
+}
+function initialStatus(){
+  var k=STEPS[S.step].key;
+  if(k==='emp')setStatus(S.emp?'Ausweis erfasst. Weiter mit ▶':'Kamera starten und Ausweis scannen.');
+  else if(k==='kolli')setStatus(running?'Scannen aktiv – Barcode hochkant in den Rahmen.':'Kamera starten und Kolli scannen.');
+  else if(k==='plate'){
+    if(isPlateLive())setStatus('Kennzeichen formatfüllend in den Rahmen halten und „Kennzeichen aufnehmen“ tippen.');
+    else if(!S.plateTxt)setStatus('Kennzeichen nicht gelesen – bitte ins Feld eintippen.','warn');
+    else setStatus('Kennzeichen: '+S.plateTxt+' – bitte prüfen, ggf. korrigieren. Weiter mit ▶');
+  }
+  else setStatus(S.photos[k]?'Foto gespeichert ('+fmt(S.photos[k].ts)+').':'Bitte Foto aufnehmen.');
+}
+
+/* ---------- Kamera / Scanner ---------- */
+var video=$('video'),stream=null,track=null,running=false,paused=false,busy=false,torchOn=false,hasTorch=false;
+var detK=null,detE=null,zx=null,scanMode='emp',camStarting=false,plateRetake=false;
+function isPlateLive(){return STEPS[S.step].key==='plate'&&(!S.photos.plate||plateRetake)}
+var pend='',pendN=0,pendT=0,unclearT=0,frameNo=0,lastCode='',lastTime=0;
+var work=document.createElement('canvas'),wctx=work.getContext('2d',{willReadFrequently:true});
+function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function torchOf(t){try{return !!(t.getCapabilities&&t.getCapabilities().torch)}catch(e){return false}}
+
+async function ensureDetectors(){
+  if(detK||zx)return true;
+  if('BarcodeDetector' in window){
+    try{var sup=await BarcodeDetector.getSupportedFormats();
+      var k=['code_39','code_128'].filter(function(f){return sup.indexOf(f)>=0});
+      if(k.length){detK=new BarcodeDetector({formats:k});detE=new BarcodeDetector({formats:sup});return true}}catch(e){detK=null}
+  }
+  try{await loadZxing();return true}catch(e){return false}
+}
+async function startCamera(){
+  if(camStarting||stream)return;camStarting=true;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+  }catch(e){camStarting=false;setStatus('Kamera nicht verfügbar: Bitte den Kamerazugriff für diese Seite erlauben (Browser-Einstellungen) und neu laden.','err');return}
+  camStarting=false;
+  video.srcObject=stream;await video.play();
+  track=stream.getVideoTracks()[0];
+  try{track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  show('startBox',false);$('btnPause').disabled=false;$('btnTorch').disabled=false;
+  for(var i=0;i<4&&!hasTorch;i++){await wait(300);hasTorch=torchOf(track)}
+  if(STEPS[S.step].key!=='plate'){
+    if(!detK&&!zx)setStatus('Lade Scanner …');
+    if(!await ensureDetectors()){setStatus('Scanner konnte nicht geladen werden. Bitte einmal mit Internet öffnen oder manuell eingeben.','err');return}
+  }else ensureDetectors();
+  running=true;paused=false;$('btnPause').textContent='Pause';scanMode=STEPS[S.step].key;initialStatus();loop();
+}
+function stopCamera(){
+  running=false;
+  if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;track=null}
+  video.srcObject=null;show('startBox',true);$('btnPause').disabled=true;$('btnTorch').disabled=true;torchOn=false;$('btnTorch').textContent='Licht';
+  $('prog').textContent='';
+}
+function loadZxing(){
+  return new Promise(function(res,rej){
+    var s=document.createElement('script');
+    s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
+    s.onload=function(){
+      var Z=window.ZXing;
+      var hk=new Map();hk.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.CODE_128]);hk.set(Z.DecodeHintType.TRY_HARDER,true);
+      var he=new Map();he.set(Z.DecodeHintType.TRY_HARDER,true);
+      var rk=new Z.MultiFormatReader();rk.setHints(hk);var re=new Z.MultiFormatReader();re.setHints(he);
+      zx={Z:Z,rk:rk,re:re};res();
+    };
+    s.onerror=rej;document.head.appendChild(s);
+  });
+}
+function grabFrame(rotate){
+  var vw=video.videoWidth,vh=video.videoHeight;if(!vw)return null;
+  var cam=$('cam').getBoundingClientRect(),fr=document.querySelector('.cam .frame').getBoundingClientRect();
+  var sc=Math.max(cam.width/vw,cam.height/vh),ox=(vw*sc-cam.width)/2,oy=(vh*sc-cam.height)/2;
+  var mx=fr.width*0.15,my=fr.height*0.15;
+  if(scanMode==='kolli'){mx=fr.width*0.35;my=fr.height*0.04}
+  if(scanMode==='plate'){mx=fr.width*0.03;my=fr.height*0.3}
+  var sx=Math.max(0,(fr.left-cam.left-mx+ox)/sc),sy=Math.max(0,(fr.top-cam.top-my+oy)/sc);
+  var sw=Math.min(vw-sx,(fr.width+2*mx)/sc),sh=Math.min(vh-sy,(fr.height+2*my)/sc);
+  var k=Math.min(1,1400/Math.max(sw,sh)),w=Math.round(sw*k),h=Math.round(sh*k);
+  wctx.setTransform(1,0,0,1,0,0);
+  if(rotate){work.width=h;work.height=w;wctx.translate(h,0);wctx.rotate(Math.PI/2)}else{work.width=w;work.height=h}
+  wctx.drawImage(video,sx,sy,sw,sh,0,0,w,h);
+  return work;
+}
+async function detectOn(src){
+  if(!src)return [];
+  var det=scanMode==='emp'?detE:detK;
+  if(det){var r=await det.detect(src);return r.map(function(x){return x.rawValue})}
+  if(zx){try{var Z=zx.Z,b=new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src)));
+    return [(scanMode==='emp'?zx.re:zx.rk).decodeWithState(b).getText()]}catch(e){return []}}
+  return [];
+}
+async function loop(){
+  if(!running)return;
+  if(scanMode==='plate'){setTimeout(loop,300);return}
+  if(!paused&&!busy&&video.readyState>=2){
+    try{
+      frameNo++;
+      var first=scanMode==='kolli';                // Kolli: hochkant, Ausweis: quer
+      var vals=await detectOn(grabFrame(first));
+      if(!vals.length&&frameNo%(scanMode==='emp'?2:3)===0)vals=await detectOn(grabFrame(!first));
+      if(vals.length)await onRead(vals[0]);
+      else if(Date.now()-pendT>1500){pend='';pendN=0;if(Date.now()-unclearT>1500)$('prog').textContent=''}
+    }catch(e){}
+  }
+  setTimeout(loop,(detK||detE)?90:200);
+}
+function clean(raw){return String(raw||'').trim().toUpperCase().replace(/^\*|\*$/g,'')}
+async function onRead(raw){
+  var code=clean(raw),now=Date.now();if(!code)return;
+  if(scanMode==='kolli'&&!PATTERN.test(code)){
+    if(now-unclearT>1500){unclearT=now;$('prog').textContent='Code unklar – ruhig halten / Abstand ändern'}
+    pend='';pendN=0;return;
+  }
+  var need=scanMode==='emp'?CONFIRM_EMP:CONFIRM_KOLLI;
+  if(code===pend&&now-pendT<1500)pendN++;else{pend=code;pendN=1}
+  pendT=now;
+  $('prog').textContent=pendN<need?('Lese '+code+' … '+pendN+'/'+need):'';
+  if(pendN>=need){pendN=0;pend='';
+    if(scanMode==='emp')await setEmp(code,false);else await addKollo(code,false);}
+}
+async function setEmp(code,manual){
+  if(!code)return;
+  if(S.emp&&S.emp.id===code&&!manual)return;
+  S.emp={id:code,ts:Date.now()};if(!S.started)S.started=Date.now();save();
+  beep(true);flash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
+}
+async function addKollo(code,manual){
+  var now=Date.now();
+  if(!manual&&code===lastCode&&now-lastTime<3000)return;
+  lastCode=code;lastTime=now;
+  if(S.kolli.some(function(x){return x.code===code})){beep(false);flash(false);setStatus('Bereits gescannt: '+code,'err');return}
+  if(manual&&!PATTERN.test(code)){
+    busy=true;beep(false);
+    var ok=await ask('Unbekanntes Format','"'+code+'" entspricht nicht dem Kollonummer-Format (z. B. 27006345-GP-010). Trotzdem übernehmen?',
+      [{label:'Verwerfen',value:false},{label:'Übernehmen',value:true,primary:true}]);
+    busy=false;if(!ok){setStatus('Verworfen: '+code,'warn');return}
+  }
+  S.kolli.push({code:code,ts:now});save();render();
+  beep(true);flash(true);setStatus('✓ Erfasst: '+code+'  ('+S.kolli.length+')','ok');
+}
+
+/* ---------- Kennzeichen-Texterkennung (OCR) ---------- */
+var ocrP=null;
+function loadScript(src){return new Promise(function(res,rej){var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+function getOcr(){
+  if(!ocrP)ocrP=(async function(){
+    if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    var w=await Tesseract.createWorker('eng',1);
+    await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ',preserve_interword_spaces:'1'});
+    return w;
+  })().catch(function(e){ocrP=null;throw e});
+  return ocrP;
+}
+function prep(c){
+  var x=c.getContext('2d',{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height),p=d.data,mn=255,mx=0,i,g;
+  for(i=0;i<p.length;i+=4){g=(p[i]*0.299+p[i+1]*0.587+p[i+2]*0.114)|0;p[i]=g;if(g<mn)mn=g;if(g>mx)mx=g}
+  var k=255/Math.max(1,mx-mn);for(i=0;i<p.length;i+=4){g=(p[i]-mn)*k;p[i]=p[i+1]=p[i+2]=g}
+  x.putImageData(d,0,0);return c;
+}
+var DE=/^([A-Z]{1,3})[ -]+([A-Z]{1,2}) ?(\d{1,4}[EH]?)$/;   // deutsches Kennzeichen, z. B. KL-AB 123
+function fmtDE(v){var m=DE.exec(v);return m?m[1]+'-'+m[2]+' '+m[3]:null}
+function pickPlate(text){
+  var best='',score=-1;
+  String(text||'').toUpperCase().split(/\n+/).forEach(function(l){
+    l=l.replace(/[^A-Z0-9 -]/g,' ').replace(/-/g,' ').replace(/\s+/g,' ').trim();if(!l)return;
+    var t=l.split(' '),vars=[l];
+    if(t.length>2&&/^[DO0]$/.test(t[0]))vars.push(t.slice(1).join(' '));           // EU-Feld "D" links
+    vars.slice().forEach(function(v){var u=v.split(' ');                            // Plaketten als O/0 gelesen
+      for(var j=1;j<u.length-1;j++)if(/^[O0QCG8]$/.test(u[j]))vars.push(u.slice(0,j).concat(u.slice(j+1)).join(' '))});
+    vars.forEach(function(v){
+      var f=fmtDE(v),sc,out=v;
+      if(f){sc=100+f.length;out=f}
+      else{var L=v.replace(/ /g,'');if(L.length<4||L.length>10||!/[A-Z]/.test(L)||!/\d/.test(L))return;sc=L.length}
+      if(sc>score){score=sc;best=out}
+    });
+  });
+  return best;
+}
+async function runPlateOcr(canvas,psm){
+  setStatus('Kennzeichen wird gelesen …');
+  var txt='';
+  try{var w=await getOcr();await w.setParameters({tessedit_pageseg_mode:psm});
+    var r=await w.recognize(prep(canvas));txt=pickPlate(r.data.text);}
+  catch(e){setStatus('Texterkennung nicht verfügbar (beim ersten Mal ist Internet nötig). Bitte Kennzeichen eintippen.','warn');return}
+  S.plateOcr=txt;if(txt)S.plateTxt=txt;save();render();
+  if(txt){setStatus('Erkannt: '+txt+' – bitte prüfen, ggf. im Feld korrigieren.','warn')}
+  else{setStatus('Kennzeichen nicht erkannt – bitte ins Feld eintippen oder neu aufnehmen.','warn');$('plateTxt').focus()}
+}
+async function capturePlate(){
+  var vw=video.videoWidth,vh=video.videoHeight;if(!vw)return;
+  var crop=grabFrame(false),cc=document.createElement('canvas');cc.width=crop.width;cc.height=crop.height;cc.getContext('2d').drawImage(crop,0,0);
+  var k=Math.min(1,1600/Math.max(vw,vh)),c=document.createElement('canvas');c.width=Math.round(vw*k);c.height=Math.round(vh*k);
+  c.getContext('2d').drawImage(video,0,0,c.width,c.height);
+  beep(true);
+  S.photos.plate={data:c.toDataURL('image/jpeg',0.72),w:c.width,h:c.height,ts:Date.now()};if(!S.started)S.started=S.photos.plate.ts;
+  S.plateTxt='';S.plateOcr='';plateRetake=false;save();stopCamera();render();
+  runPlateOcr(cc,'7');
+}
+function canvasFrom(dataUrl){return new Promise(function(res){var i=new Image();i.onload=function(){var c=document.createElement('canvas');c.width=i.width;c.height=i.height;c.getContext('2d').drawImage(i,0,0);res(c)};i.src=dataUrl})}
+
+/* ---------- Fotos ---------- */
+function resize(file){
+  return new Promise(function(res,rej){
+    var url=URL.createObjectURL(file),img=new Image();
+    img.onload=function(){
+      var max=1600,w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,max/Math.max(w,h));
+      var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+      res({data:c.toDataURL('image/jpeg',0.72),w:c.width,h:c.height});
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);rej()};img.src=url;
+  });
+}
+$('btnPhoto').addEventListener('click',function(){
+  if(STEPS[S.step].key==='plate'){
+    if(isPlateLive()){if(running)capturePlate();else startCamera()}
+    else{plateRetake=true;render();initialStatus()}
+    return;
+  }
+  stopCamera();$('fileIn').value='';$('fileIn').click();
+});
+$('btnCamApp').addEventListener('click',function(){stopCamera();$('fileIn').value='';$('fileIn').click()});
+$('fileIn').addEventListener('change',async function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  setStatus('Foto wird verarbeitet …');
+  try{var r=await resize(f);var k=STEPS[S.step].key;
+    r.ts=Date.now();S.photos[k]=r;if(!S.started)S.started=r.ts;
+    if(k==='plate'){plateRetake=false;S.plateTxt='';S.plateOcr='';save();render();runPlateOcr(await canvasFrom(r.data),'11');return}
+    save();render();
+    setStatus('✓ Foto gespeichert ('+fmt(r.ts)+'). Weiter mit ▶','ok');}
+  catch(e){setStatus('Foto konnte nicht gelesen werden. Bitte erneut aufnehmen.','err')}
+});
+$('plateTxt').addEventListener('input',function(){S.plateTxt=this.value.trim().toUpperCase();save();$('btnNext').disabled=!stepDone(S.step)});
+
+/* ---------- XLSX mit Bildern (ohne Fremdbibliothek) ---------- */
+var CRC=(function(){var t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){var c=0xFFFFFFFF;for(var i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function zip(files){
+  var enc=new TextEncoder(),parts=[],central=[],off=0;
+  files.forEach(function(f){
+    var name=enc.encode(f.name),data=typeof f.data==='string'?enc.encode(f.data):f.data,crc=crc32(data);
+    var h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);
+    h.setUint16(10,0,true);h.setUint16(12,0x21,true);h.setUint32(14,crc,true);
+    h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);h.setUint16(28,0,true);
+    parts.push(new Uint8Array(h.buffer),name,data);
+    var c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);
+    c.setUint16(12,0,true);c.setUint16(14,0x21,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);
+    c.setUint16(28,name.length,true);c.setUint16(30,0,true);c.setUint16(32,0,true);c.setUint16(34,0,true);c.setUint16(36,0,true);
+    c.setUint32(38,0,true);c.setUint32(42,off,true);
+    central.push(new Uint8Array(c.buffer),name);
+    off+=30+name.length+data.length;
+  });
+  var csize=central.reduce(function(s,a){return s+a.length},0);
+  var e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);
+  e.setUint32(12,csize,true);e.setUint32(16,off,true);
+  return new Blob(parts.concat(central,[new Uint8Array(e.buffer)]),{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function b64bytes(dataUrl){var b=atob(dataUrl.split(',')[1]),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+function serial(ts){var d=new Date(ts);return (ts-d.getTimezoneOffset()*60000)/86400000+25569}
+var COLS='ABCDEFGHIJ';
+function cStr(ref,v,s){return '<c r="'+ref+'" t="inlineStr"'+(s?' s="'+s+'"':'')+'><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}
+function cNum(ref,v,s){return '<c r="'+ref+'"'+(s?' s="'+s+'"':'')+'><v>'+v+'</v></c>'}
+// Stile: 1 fett, 2 Text, 3 Datum/Uhrzeit, 4 Titel, 5 Kopfzeile (fett, grau, Rahmen), 6 Text+Rahmen, 7 Datum+Rahmen, 8 Zahl+Rahmen
+function buildXlsx(S,endTs){
+  var X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  var MAIN='http://schemas.openxmlformats.org/spreadsheetml/2006/main',REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  var aufs={};S.kolli.forEach(function(x){var a=auftrag(x.code);if(a)aufs[a]=(aufs[a]||0)+1});
+  var A=Object.keys(aufs).sort();
+  // Blatt 1: Ladeliste
+  var r=[],row=function(n,cells,ht){r.push('<row r="'+n+'"'+(ht?' ht="'+ht+'" customHeight="1"':'')+'>'+cells.join('')+'</row>')};
+  row(1,[cStr('A1','LKW-Verladung – Ladeliste',4)],24);
+  var info=[['Mitarbeiter (Ausweis)',S.emp?S.emp.id:''],['Kennzeichen',S.plateTxt||'siehe Foto (Blatt "Fotos")'],['Kennzeichen OCR-Vorschlag',S.plateOcr||'nicht erkannt'],
+    ['Beginn',S.started],['Ende (FERTIG)',endTs],['Anzahl Kolli',S.kolli.length],['Anzahl Aufträge',A.length],['Aufträge',A.join(', ')]];
+  info.forEach(function(it,i){var n=i+3,v=it[1];
+    row(n,[cStr('A'+n,it[0],1),(typeof v==='number'&&v>1e11)?cNum('B'+n,serial(v),3):(typeof v==='number'?cNum('B'+n,v):cStr('B'+n,v,2))])});
+  var h=info.length+4;
+  row(h,[cStr('A'+h,'Nr',5),cStr('B'+h,'Kollonummer',5),cStr('C'+h,'Auftrag',5),cStr('D'+h,'Datum / Uhrzeit Scan',5)]);
+  S.kolli.forEach(function(x,i){var n=h+1+i;
+    row(n,[cNum('A'+n,i+1,8),cStr('B'+n,x.code,6),cStr('C'+n,auftrag(x.code),6),cNum('D'+n,serial(x.ts),7)])});
+  var lastRow=h+Math.max(1,S.kolli.length);
+  var sheet1=X+'<worksheet xmlns="'+MAIN+'" xmlns:r="'+REL+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="'+h+'" topLeftCell="A'+(h+1)+'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'+
+    '<cols><col min="1" max="1" width="24" customWidth="1"/><col min="2" max="2" width="30" customWidth="1"/><col min="3" max="3" width="14" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/></cols>'+
+    '<sheetData>'+r.join('')+'</sheetData><autoFilter ref="A'+h+':D'+lastRow+'"/></worksheet>';
+  // Blatt 2: Fotos
+  var defs=[['plate','Foto 1: Kennzeichen'],['open1','Foto 2: Geöffneter LKW vor dem Beladen'],['open2','Foto 3: Geöffneter LKW nach dem Beladen']];
+  var r2=[],anchors=[],drels=[],media=[],cur=1,pid=0;
+  r2.push('<row r="1" ht="24" customHeight="1">'+cStr('A1','LKW-Verladung – Fotos',4)+'</row>');cur=3;
+  defs.forEach(function(d){
+    var p=S.photos[d[0]];
+    r2.push('<row r="'+cur+'">'+cStr('A'+cur,d[1]+(p?' – aufgenommen '+fmt(p.ts):' – nicht vorhanden'),1)+'</row>');
+    if(p){
+      pid++;var dispW=560,dispH=Math.round(dispW*p.h/p.w);
+      if(dispH>560){dispH=560;dispW=Math.round(dispH*p.w/p.h)}
+      var cx=dispW*9525,cy=dispH*9525;
+      media.push({name:'xl/media/image'+pid+'.jpeg',data:b64bytes(p.data)});
+      drels.push('<Relationship Id="rId'+pid+'" Type="'+REL+'/image" Target="../media/image'+pid+'.jpeg"/>');
+      anchors.push('<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'+cur+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'+
+        '<xdr:ext cx="'+cx+'" cy="'+cy+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(pid+1)+'" name="'+esc(d[1])+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'+
+        '<xdr:blipFill><a:blip r:embed="rId'+pid+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'+
+        '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>');
+      cur+=Math.ceil(dispH/20)+3;
+    }else cur+=2;
+  });
+  var sheet2=X+'<worksheet xmlns="'+MAIN+'" xmlns:r="'+REL+'"><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="90" customWidth="1"/></cols><sheetData>'+r2.join('')+'</sheetData>'+(pid?'<drawing r:id="rId1"/>':'')+'</worksheet>';
+  var files=[
+    {name:'[Content_Types].xml',data:X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/>'+
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+
+      (pid?'<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>':'')+'</Types>'},
+    {name:'_rels/.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+REL+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+    {name:'xl/workbook.xml',data:X+'<workbook xmlns="'+MAIN+'" xmlns:r="'+REL+'"><sheets><sheet name="Ladeliste" sheetId="1" r:id="rId1"/><sheet name="Fotos" sheetId="2" r:id="rId2"/></sheets>'+
+      '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Ladeliste!$A$'+h+':$D$'+lastRow+'</definedName></definedNames></workbook>'},
+    {name:'xl/_rels/workbook.xml.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+REL+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+REL+'/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="'+REL+'/styles" Target="styles.xml"/></Relationships>'},
+    {name:'xl/styles.xml',data:X+'<styleSheet xmlns="'+MAIN+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy\\ hh:mm:ss"/></numFmts>'+
+      '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF0B3D6E"/><name val="Calibri"/></font></fonts>'+
+      '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9E1EA"/><bgColor indexed="64"/></patternFill></fill></fills>'+
+      '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFB0B8C0"/></left><right style="thin"><color rgb="FFB0B8C0"/></right><top style="thin"><color rgb="FFB0B8C0"/></top><bottom style="thin"><color rgb="FFB0B8C0"/></bottom><diagonal/></border></borders>'+
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="9">'+
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+      '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'+
+      '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'+
+      '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"><alignment horizontal="left"/></xf>'+
+      '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'+
+      '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1"/>'+
+      '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1"/>'+
+      '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1"><alignment horizontal="left"/></xf>'+
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'+
+      '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'},
+    {name:'xl/worksheets/sheet1.xml',data:sheet1},
+    {name:'xl/worksheets/sheet2.xml',data:sheet2}
+  ];
+  if(pid){
+    files.push({name:'xl/worksheets/_rels/sheet2.xml.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+REL+'/drawing" Target="../drawings/drawing1.xml"/></Relationships>'});
+    files.push({name:'xl/drawings/drawing1.xml',data:X+'<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+REL+'">'+anchors.join('')+'</xdr:wsDr>'});
+    files.push({name:'xl/drawings/_rels/drawing1.xml.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+drels.join('')+'</Relationships>'});
+    files=files.concat(media);
+  }
+  return zip(files);
+}
+window.__buildXlsx=buildXlsx;
+
+function stamp(ts){var d=new Date(ts),p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())}
+async function finish(){
+  var miss=[];if(!S.emp)miss.push('Mitarbeiterausweis');if(!S.photos.plate)miss.push('Foto Kennzeichen');
+  if(!S.photos.open1)miss.push('Foto LKW vorher');if(!S.kolli.length)miss.push('Kolli');if(!S.photos.open2)miss.push('Foto LKW nachher');
+  var txt='Mitarbeiter '+(S.emp?S.emp.id:'–')+', '+S.kolli.length+' Kolli, '+Object.keys(S.photos).length+' Fotos.'+(miss.length?' Es fehlt: '+miss.join(', ')+'.':'')+' Jetzt als Excel-Datei exportieren?';
+  var ok=await ask('Verladung abschließen?',txt,[{label:'Zurück',value:false},{label:'FERTIG – Exportieren',value:true,primary:true}]);
+  if(!ok)return;
+  var end=Date.now(),plate=(S.plateTxt||'').replace(/[^A-Z0-9]/g,'');
+  var name='Verladung_'+stamp(end)+(plate?'_'+plate:'')+'_MA-'+String(S.emp?S.emp.id:'').replace(/[^A-Za-z0-9]/g,'')+'.xlsx';
+  var blob=buildXlsx(S,end),file=null;try{file=new File([blob],name,{type:blob.type})}catch(e){}
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
+  var share=file&&navigator.canShare&&navigator.canShare({files:[file]});
+  var ch=await ask('Verladung exportiert',name+' wurde im Ordner "Downloads" gespeichert.',
+    (share?[{label:'Teilen …',value:'share',primary:true}]:[]).concat([{label:'Fertig',value:'ok'}]));
+  if(ch==='share'){try{await navigator.share({files:[file],title:name})}catch(e){}}
+  var nw=await ask('Neue Verladung starten?','Die Daten dieser Verladung werden auf dem Handy gelöscht. Die exportierte Datei bleibt erhalten.',
+    [{label:'Behalten',value:false},{label:'Neue Verladung',value:true,primary:true}]);
+  if(nw){S=blank();save();stopCamera();render();initialStatus()}else setStatus('Export abgeschlossen: '+name,'ok');
+}
+
+/* ---------- Events ---------- */
+$('btnStart').addEventListener('click',startCamera);
+$('btnPause').addEventListener('click',function(){paused=!paused;this.textContent=paused?'Weiter':'Pause';setStatus(paused?'Pausiert.':'Scannen aktiv.')});
+$('btnTorch').addEventListener('click',async function(){
+  if(!hasTorch)hasTorch=torchOf(track);
+  if(!hasTorch){setStatus('Licht wird von diesem Handy/Browser nicht freigegeben – bitte Taschenlampe aus der Schnellwahl nutzen.','warn');return}
+  try{await track.applyConstraints({advanced:[{torch:!torchOn}]});torchOn=!torchOn;this.textContent=torchOn?'Licht aus':'Licht'}catch(e){setStatus('Licht konnte nicht geschaltet werden.','warn')}
+});
+$('btnUndo').addEventListener('click',async function(){
+  if(!S.kolli.length)return;var last=S.kolli[S.kolli.length-1].code;
+  if(await ask('Letzten Eintrag löschen?',last,[{label:'Abbrechen',value:false},{label:'Löschen',value:true,danger:true}])){S.kolli.pop();save();lastCode='';render();setStatus('Gelöscht: '+last,'warn')}
+});
+$('list').addEventListener('click',async function(e){
+  var b=e.target.closest('button');if(!b)return;var i=+b.dataset.idx,c=S.kolli[i].code;
+  if(await ask('Eintrag löschen?',c,[{label:'Abbrechen',value:false},{label:'Löschen',value:true,danger:true}])){S.kolli.splice(i,1);save();lastCode='';render();setStatus('Gelöscht: '+c,'warn')}
+});
+$('manualForm').addEventListener('submit',function(e){
+  e.preventDefault();var v=clean($('manualInput').value);$('manualInput').value='';if(!v)return;
+  if(STEPS[S.step].key==='emp')setEmp(v,true);else addKollo(v,true);
+});
+$('btnNext').addEventListener('click',function(){
+  if(S.step===STEPS.length-1){finish();return}
+  S.step++;save();pend='';pendN=0;plateRetake=false;render();initialStatus();ensureDetectors();
+});
+$('btnBack').addEventListener('click',function(){if(S.step>0){S.step--;save();pend='';pendN=0;plateRetake=false;render();initialStatus();ensureDetectors()}});
+$('btnReset').addEventListener('click',async function(){
+  var n=S.kolli.length,p=Object.keys(S.photos).length;
+  var ok=await ask('Wirklich alles löschen?','Alle Daten dieser Verladung ('+(S.emp?'Mitarbeiter '+S.emp.id+', ':'')+n+' Kolli, '+p+' Fotos) werden unwiderruflich gelöscht. Nicht exportierte Daten gehen verloren.',
+    [{label:'Abbrechen',value:false},{label:'Ja, alles löschen',value:true,danger:true}]);
+  if(!ok){setStatus('Löschen abgebrochen.');return}
+  S=blank();save();stopCamera();lastCode='';plateRetake=false;render();setStatus('Alles gelöscht. Neue Verladung gestartet.','warn');
+});
+window.addEventListener('beforeunload',save);
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(function(){})}
+render();initialStatus();
+if(S.emp||S.kolli.length||Object.keys(S.photos).length)setStatus('Laufende Verladung wiederhergestellt ('+S.kolli.length+' Kolli).');
+})();
+</script>
+</body>
+</html>

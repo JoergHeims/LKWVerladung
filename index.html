@@ -131,9 +131,45 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 'use strict';
 var STORE='lkwVerladung.v1';
 var PATTERN=/^\d{8}-GP-\d{3}$/;          // Kollonummer, z. B. 27006345-GP-010
-var CONFIRM_KOLLI=3,CONFIRM_EMP=2;
+var CONFIRM_KOLLI=3,CONFIRM_EMP=3;      // jeder Barcode muss 3x hintereinander gleich gelesen werden
+// Mitarbeiterausweis: Code 39 Extended ("Free 3 of 9 Extended").
+// Plausibel = 3–20 Zeichen, nur Buchstaben, Ziffern, Bindestrich, Punkt, Leerzeichen, und keine Kollonummer.
+// Kennt man das genaue Nummernformat, hier einschränken, z. B. /^\d{5}$/ für genau 5 Ziffern.
+var EMP_PATTERN=/^[A-Za-z0-9][A-Za-z0-9 .\-]{1,18}[A-Za-z0-9]$/;
+var C39_ALLOWED=/^[A-Z0-9 \-.$\/+%]+$/;  // Zeichensatz eines Code-39-Barcodes (vor Extended-Umsetzung)
+// Code 39 Extended (Full ASCII): Zeichenpaare $X, %X, /X, +X in das eigentliche Zeichen umsetzen
+function decodeC39Ext(raw){
+  if(!/[$%\/+][A-Z]/.test(raw))return raw;
+  var out='',i=0,c,n;
+  while(i<raw.length){
+    c=raw[i];n=raw[i+1];
+    if(n&&/[A-Z]/.test(n)&&'$%/+'.indexOf(c)>=0){
+      var k=n.charCodeAt(0)-64; // A=1
+      if(c==='+')out+=String.fromCharCode(96+k);                          // +A..+Z -> a..z
+      else if(c==='$')out+=String.fromCharCode(k);                        // $A..$Z -> Steuerzeichen
+      else if(c==='/')out+=(k<=12?String.fromCharCode(32+k):(n==='Z'?':':'?')); // /A../L -> ! .. ,
+      else out+=({A:'\x1b',B:';',C:'<',D:'=',E:'>',F:'?',G:'[',H:'\\',I:']',J:'^',K:'_',P:';',Q:'<',R:'=',S:'>',T:'?',U:'\x00',V:'@',W:'`',X:'\x7f',Y:'\x7f',Z:'\x7f'})[n]||'?';
+      i+=2;
+    }else{out+=c;i++}
+  }
+  return out;
+}
+// Prüft einen Ausweis-Code. Gibt die Personalnummer zurück oder einen Fehlertext (err).
+function checkEmp(raw,fromScan){
+  var r=String(raw||'').trim().replace(/^\*|\*$/g,'');
+  if(!r)return {err:'leer'};
+  // Manche Handys liefern Code 39 Extended bereits umgesetzt (mit Kleinbuchstaben), andere roh.
+  var already=/[a-z]/.test(r);
+  if(fromScan&&!already&&!C39_ALLOWED.test(r))return {err:'kein Code-39-Ausweis'};
+  var v=(fromScan&&!already)?decodeC39Ext(r):r;
+  if(/[\x00-\x1f\x7f]/.test(v))return {err:'ungültige Zeichen'};
+  v=v.trim();
+  if(PATTERN.test(v.toUpperCase()))return {err:'das ist eine Kollonummer, kein Ausweis'};
+  if(!EMP_PATTERN.test(v))return {err:'Format passt nicht zu einem Mitarbeiterausweis'};
+  return {id:v};
+}
 var STEPS=[
-  {key:'emp',  short:'Ausweis',     title:'1. Mitarbeiterausweis scannen', info:'Barcode auf dem Mitarbeiterausweis in den Rahmen halten.'},
+  {key:'emp',  short:'Ausweis',     title:'1. Mitarbeiterausweis scannen', info:'Barcode auf dem Mitarbeiterausweis in den Rahmen halten. Er wird erst nach 3 gleichen Lesungen übernommen.'},
   {key:'plate',short:'Kennzeichen', title:'2. Kennzeichen aufnehmen',       info:'Kennzeichen in den Rahmen halten und aufnehmen. Es wird automatisch gelesen – bitte prüfen und ggf. korrigieren.'},
   {key:'open1',short:'LKW vorher',  title:'3. Foto vom geöffneten LKW',    info:'Den geöffneten LKW vor dem Beladen fotografieren.'},
   {key:'kolli',short:'Kolli',       title:'4. Kolli scannen',              info:'Jedes Kollo scannen, das auf den LKW gestellt wird.'},
@@ -189,8 +225,8 @@ function render(){
     e.className=i===S.step?'cur':(stepDone(i)?'done':'');$('steps').appendChild(e)});
   $('title').textContent=st.title;$('info').textContent=st.info;
   var live=isPlateLive(),scan=(k==='emp'||k==='kolli'),photo=!scan;
-  show('cam',scan||live);show('camTools',scan||live);show('manualForm',scan);show('btnPause',k!=='plate');
   $('cam').className='cam '+(k==='emp'?'landscape':(k==='plate'?'plate':'portrait'));
+  show('cam',scan||live);show('camTools',scan||live);show('manualForm',scan);show('btnPause',k!=='plate');
   $('manualInput').placeholder=k==='emp'?'Personalnummer manuell eingeben':'Kollonummer manuell eingeben';
   show('btnUndo',k==='kolli');
   show('empVal',k==='emp'&&!!S.emp);if(S.emp)$('empVal').textContent='Mitarbeiter: '+S.emp.id;
@@ -261,7 +297,7 @@ async function ensureDetectors(){
   if('BarcodeDetector' in window){
     try{var sup=await BarcodeDetector.getSupportedFormats();
       var k=['code_39','code_128'].filter(function(f){return sup.indexOf(f)>=0});
-      if(k.length){detK=new BarcodeDetector({formats:k});detE=new BarcodeDetector({formats:sup});return true}}catch(e){detK=null}
+      if(k.length){detK=new BarcodeDetector({formats:k});if(sup.indexOf('code_39')>=0)detE=new BarcodeDetector({formats:['code_39']});return true}}catch(e){detK=null}
   }
   try{await loadZxing();return true}catch(e){return false}
 }
@@ -295,7 +331,7 @@ function loadZxing(){
     s.onload=function(){
       var Z=window.ZXing;
       var hk=new Map();hk.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.CODE_128]);hk.set(Z.DecodeHintType.TRY_HARDER,true);
-      var he=new Map();he.set(Z.DecodeHintType.TRY_HARDER,true);
+      var he=new Map();he.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_39]);he.set(Z.DecodeHintType.TRY_HARDER,true);
       var rk=new Z.MultiFormatReader();rk.setHints(hk);var re=new Z.MultiFormatReader();re.setHints(he);
       zx={Z:Z,rk:rk,re:re};res();
     };
@@ -320,6 +356,7 @@ function grabFrame(rotate){
 async function detectOn(src){
   if(!src)return [];
   var det=scanMode==='emp'?detE:detK;
+  if(!det&&scanMode==='emp'&&detK&&!zx){try{await loadZxing()}catch(e){}}
   if(det){var r=await det.detect(src);return r.map(function(x){return x.rawValue})}
   if(zx){try{var Z=zx.Z,b=new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(src)));
     return [(scanMode==='emp'?zx.re:zx.rk).decodeWithState(b).getText()]}catch(e){return []}}
@@ -342,7 +379,16 @@ async function loop(){
 }
 function clean(raw){return String(raw||'').trim().toUpperCase().replace(/^\*|\*$/g,'')}
 async function onRead(raw){
-  var code=clean(raw),now=Date.now();if(!code)return;
+  var now=Date.now(),code;
+  if(scanMode==='emp'){
+    var ce=checkEmp(raw,true);
+    if(ce.err){
+      if(now-unclearT>1500){unclearT=now;$('prog').textContent='Ausweis nicht plausibel: '+ce.err}
+      pend='';pendN=0;return;
+    }
+    code=ce.id;
+  }else code=clean(raw);
+  if(!code)return;
   if(scanMode==='kolli'&&!PATTERN.test(code)){
     if(now-unclearT>1500){unclearT=now;$('prog').textContent='Code unklar – ruhig halten / Abstand ändern'}
     pend='';pendN=0;return;
@@ -617,7 +663,11 @@ $('list').addEventListener('click',async function(e){
 });
 $('manualForm').addEventListener('submit',function(e){
   e.preventDefault();var v=clean($('manualInput').value);$('manualInput').value='';if(!v)return;
-  if(STEPS[S.step].key==='emp')setEmp(v,true);else addKollo(v,true);
+  if(STEPS[S.step].key==='emp'){
+    var ce=checkEmp(v,false);
+    if(ce.err){beep(false);setStatus('Personalnummer nicht plausibel ('+ce.err+'): '+v,'err');return}
+    setEmp(ce.id,true);
+  }else addKollo(v,true);
 });
 $('btnNext').addEventListener('click',function(){
   if(S.step===STEPS.length-1){finish();return}

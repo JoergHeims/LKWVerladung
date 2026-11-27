@@ -1,5 +1,5 @@
 // Offline-Cache für den Kolli-Scanner
-const CACHE = 'lkw-verladung-v2';
+const CACHE = 'lkw-verladung-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

@@ -76,15 +76,14 @@ footer button.back{flex:0 0 30%}
 dialog{border:0;border-radius:14px;padding:18px;max-width:92vw;background:var(--card);color:var(--fg)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog h2{margin:0 0 8px;font-size:19px}
-dialog .row{margin-top:14px;flex-wrap:wrap}
-#dlgButtons button{flex:1 1 40%}
-#dlgText{white-space:pre-line}
+dialog .row{margin-top:14px}
+#dlgText{white-space:pre-line;word-break:break-word}
 dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err)}
 .hidden{display:none!important}
 </style>
 </head>
 <body>
-<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v9</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
+<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v12</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
 <div class="steps" id="steps"></div>
 
 <div class="panel">
@@ -128,6 +127,9 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 
 <footer><button class="back" id="btnBack" type="button">◀ Zurück</button><button class="primary" id="btnNext" type="button">Weiter ▶</button></footer>
 
+<div id="tapStart" class="hidden" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px">
+  <button class="primary big" type="button" style="font-size:22px;padding:22px 28px">▶ Verladung starten</button>
+</div>
 <dialog id="dlg"><h2 id="dlgTitle"></h2><div id="dlgText"></div><div class="row" id="dlgButtons"></div></dialog>
 
 <script>
@@ -194,6 +196,7 @@ function auftrag(c){var m=/^(\d{8})/.exec(c);return m?m[1]:''}
 
 /* ---------- Ton / Dialog ---------- */
 var actx=null;
+function initAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.resume)actx.resume()}catch(e){}}
 function beep(ok){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
     var o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:300;o.type=ok?'sine':'square';
@@ -467,7 +470,7 @@ async function setEmp(code,manual){
   if(!code)return;
   if(S.emp&&S.emp.id===code&&!manual)return;
   S.emp={id:code,ts:Date.now(),manual:!!manual};if(!S.started)S.started=Date.now();save();
-  beep(true);flash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
+  beep(true);vib([250,100,250]);   // deutliche Bestätigung für den Ausweisflash(true);render();setStatus('✓ Mitarbeiter erfasst: '+code+'. Weiter mit ▶','ok');
 }
 async function addKollo(code,manual){
   var now=Date.now();
@@ -706,102 +709,37 @@ function buildXlsx(S,endTs){
 window.__buildXlsx=buildXlsx;
 
 function stamp(ts){var d=new Date(ts),p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())}
-// Datei-Paket zum Teilen. Chrome auf Android lässt Excel-Dateien (.xlsx) beim Teilen nicht zu –
-// dann wird die Excel-Datei gespeichert und zusätzlich Ladeliste (CSV) + Fotos (JPG) geteilt.
-function csvFor(st,name){
-  var q=function(v){v=String(v==null?'':v);return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-  var L=[['Nr','Kollonummer','Auftrag','Datum / Uhrzeit Scan','Mitarbeiter','Kennzeichen'].join(';')];
-  st.kolli.forEach(function(x,i){L.push([i+1,x.code,auftrag(x.code),fmt(x.ts),st.emp?st.emp.id:'',plateNorm(st.plateTxt)].map(q).join(';'))});
-  return new File(['\ufeff'+L.join('\r\n')+'\r\n'],name.replace(/\.xlsx$/,'')+'_Ladeliste.csv',{type:'text/csv'});
-}
-function photoFiles(st,name){
-  var base=name.replace(/\.xlsx$/,''),out=[],n={plate:'1_Kennzeichen',open1:'2_LKW_vorher',open2:'3_LKW_nachher'};
-  Object.keys(n).forEach(function(k){var p=st.photos[k];if(!p)return;
-    var bin=atob(p.data.split(',')[1]),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-    out.push(new File([u],base+'_'+n[k]+'.jpg',{type:'image/jpeg'}))});
-  return out;
-}
-function summaryText(st,name){
-  return 'LKW-Verladung '+name+'\nMitarbeiter: '+(st.emp?st.emp.id:'–')+'\nKennzeichen: '+(plateNorm(st.plateTxt)||'–')+
-    '\nKolli ('+st.kolli.length+'):\n'+st.kolli.map(function(x){return x.code}).join('\n');
-}
-function canFiles(f){try{return !!(navigator.canShare&&navigator.canShare({files:f}))}catch(e){return false}}
 function download(blob,name){
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
 }
-// Teilen: jede Variante ist ein eigener Tipp (ein fehlgeschlagener Versuch verbraucht die Tipp-Freigabe des Browsers)
-function shareData(X,kind){
-  if(kind==='xlsx')return {files:[X.file],title:X.name};
-  if(kind==='all')return {files:[X.csv].concat(X.photos),title:X.name};
-  if(kind==='csv')return {files:[X.csv],title:X.name};
-  if(kind==='photos')return {files:X.photos,title:X.name};
-  return {title:X.name,text:summaryText(X.st,X.name)};
-}
-function shareKinds(X){
-  var k=[];
-  if(canFiles([X.file]))k.push('xlsx');
-  if(X.photos.length&&canFiles([X.csv].concat(X.photos)))k.push('all');
-  if(canFiles([X.csv]))k.push('csv');
-  if(X.photos.length&&canFiles(X.photos))k.push('photos');
-  if(navigator.share)k.push('text');
-  return k;
-}
-var SHARE_LABEL={xlsx:'📤 Excel-Datei teilen',all:'📤 Ladeliste + Fotos teilen',csv:'📤 Nur Ladeliste (CSV) teilen',photos:'📤 Nur Fotos teilen',text:'📤 Kolli-Liste als Text teilen'};
-async function shareExport(X,kind){
-  try{await navigator.share(shareData(X,kind));X.sharedWhat=kind;X.lastErr='';return 'ok'}
-  catch(e){if(e&&e.name==='AbortError'){X.lastErr='';return 'abort'}
-    X.lastErr=(e&&e.name||'Fehler')+(e&&e.message?': '+e.message:'');X.failed[kind]=1;return 'err'}
-}
+// FERTIG: Excel-Datei immer im Handy speichern (Ordner „Downloads“). Weitergeben erfolgt manuell aus dem Download-Ordner.
 async function finish(){
   var miss=[];if(!S.emp)miss.push('Mitarbeiterausweis');if(!S.photos.plate)miss.push('Foto Kennzeichen');
   if(!S.photos.open1)miss.push('Foto LKW vorher');if(!S.kolli.length)miss.push('Kolli');if(!S.photos.open2)miss.push('Foto LKW nachher');
-  var txt='Mitarbeiter '+(S.emp?S.emp.id:'–')+', '+S.kolli.length+' Kolli, '+Object.keys(S.photos).length+' Fotos.'+(miss.length?' Es fehlt: '+miss.join(', ')+'.':'')+' Jetzt als Excel-Datei exportieren?';
-  var ok=await ask('Verladung abschließen?',txt,[{label:'Zurück',value:false},{label:'FERTIG – Exportieren',value:true,primary:true}]);
+  var txt='Mitarbeiter '+(S.emp?S.emp.id:'–')+', '+S.kolli.length+' Kolli, '+Object.keys(S.photos).length+' Fotos.'+(miss.length?' Es fehlt: '+miss.join(', ')+'.':'')+' Jetzt als Excel-Datei speichern?';
+  var ok=await ask('Verladung abschließen?',txt,[{label:'Zurück',value:false},{label:'FERTIG – Speichern',value:true,primary:true}]);
   if(!ok)return;
   stopCamera();
   var end=Date.now(),plate=plateNorm(S.plateTxt);
   var name='Verladung_'+stamp(end)+(plate?'_'+plate:'')+'_MA-'+String(S.emp?S.emp.id:'').replace(/[^A-Za-z0-9]/g,'')+'.xlsx';
-  var blob=buildXlsx(S,end),file;
-  try{file=new File([blob],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}catch(e){file=blob}
-  var X={st:S,name:name,blob:blob,file:file,csv:csvFor(S,name),photos:photoFiles(S,name)};
-  X.failed={};
-  var kinds=shareKinds(X),xlsxShare=kinds[0]==='xlsx';  // iPhone: ja; Android-Chrome: nein
-  // 1) iPhone & Co.: Excel sofort teilen (direkt nach dem Tippen)
-  var shareP=xlsxShare?shareExport(X,'xlsx'):Promise.resolve('later');
-  // 2) Parallel automatisch in OneDrive speichern
-  var odP=(async function(){
-    if(!odOn())return {off:true};
-    try{await qAdd({name:name,blob:blob,ts:end})}catch(e){}
-    return await odFlush();
-  })();
-  // 3) Android: Excel-Datei immer im Handy (Ordner „Downloads“) speichern
-  if(!xlsxShare)download(blob,name);
-  setStatus('Speichere '+name+' …');
-  var sh=await shareP,od=await odP;
+  var blob=buildXlsx(S,end);
+  download(blob,name);                                  // immer im Handy speichern
   S.exported=name;save();
-  // 4) Abschluss-Dialog: jede Teilen-Variante ist ein eigener Knopf
-  while(true){
-    var msg=[];
-    if(!xlsxShare)msg.push('✓ Excel-Datei im Ordner „Downloads“ gespeichert.');
-    if(od.off){}else if(od.login)msg.push('Noch nicht in OneDrive: bitte einmalig anmelden – danach wird automatisch hochgeladen.');
+  var od={off:true};
+  if(odOn()){setStatus('Speichere '+name+' …');try{await qAdd({name:name,blob:blob,ts:end})}catch(e){}od=await odFlush()}
+  var msg=['✓ Excel-Datei im Ordner „Downloads“ gespeichert:\n'+name];
+  if(!od.off){
+    if(od.login)msg.push('Noch nicht in OneDrive: bitte einmalig anmelden – danach wird automatisch hochgeladen.');
     else if(od.open)msg.push('OneDrive-Upload noch offen (kein Netz?). Wird automatisch nachgeholt.');
-    else msg.push('✓ In OneDrive gespeichert (Ordner „'+ONEDRIVE.folder+'“).');
-    if(sh==='ok')msg.push('✓ Geteilt ('+SHARE_LABEL[X.sharedWhat].replace('📤 ','').replace(' teilen','')+').');
-    else if(sh==='err')msg.push('Teilen hat nicht geklappt ('+X.lastErr+'). Bitte eine andere Variante wählen.');
-    if(!xlsxShare)msg.push('Excel-Datei selbst weitergeben: App „Dateien“ / „Eigene Dateien“ → Downloads → Datei lange drücken → Teilen.');
-    var btns=[],avail=kinds.filter(function(k){return !X.failed[k]&&!(k==='xlsx'&&!xlsxShare)});
-    if(od.login)btns.push({label:'Bei OneDrive anmelden',value:'login'});
-    avail.forEach(function(k,i){btns.push({label:SHARE_LABEL[k],value:'s:'+k,primary:i===0&&sh!=='ok'})});
-    if(!kinds.length)msg.push('Dieser Browser kann nicht teilen.');
-    btns.push({label:'Excel nochmal speichern',value:'dl'});
-    btns.push({label:'Weiter',value:'ok',primary:sh==='ok'});
-    var ch=await ask(name,msg.join('\n'),btns);
-    if(ch==='login'){odLogin();return}
-    if(ch==='dl'){download(blob,name);xlsxShare=false;continue}
-    if(String(ch).indexOf('s:')===0){sh=await shareExport(X,ch.slice(2));continue}
-    break;
+    else msg.push('✓ Zusätzlich in OneDrive gespeichert (Ordner „'+ONEDRIVE.folder+'“).');
   }
+  var btns=[];
+  if(od.login)btns.push({label:'Bei OneDrive anmelden',value:'login'});
+  btns.push({label:'OK',value:'ok',primary:true});
+  setStatus('✓ Gespeichert: '+name,'ok');
+  var ch=await ask('Gespeichert',msg.join('\n\n'),btns);
+  if(ch==='login'){odLogin();return}
   await askNew();
 }
 async function askNew(){
@@ -983,6 +921,11 @@ if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.service
 render();initialStatus();
 if(S.emp||S.kolli.length||Object.keys(S.photos).length)setStatus('Laufende Verladung wiederhergestellt ('+S.kolli.length+' Kolli).');
 startCamera();                                        // Kamera sofort beim Aufruf starten
+// Android erlaubt Vibration erst, nachdem einmal auf die Seite getippt wurde
+if(navigator.userActivation&&!navigator.userActivation.hasBeenActive&&!S.emp){
+  show('tapStart',true);
+  $('tapStart').addEventListener('click',function(){show('tapStart',false);vib(1);initAudio()},{once:true});
+}
 (async function(){
   var back=await odHandleRedirect();
   var r=await odFlush();

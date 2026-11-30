@@ -40,6 +40,10 @@ p.info{margin:0;color:var(--muted);font-size:14px}
 .cam .prog{position:absolute;top:8px;inset-inline:0;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 2px #000}
 .cam .start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .flash-ok{animation:fok .5s}.flash-err{animation:ferr .7s}
+#scrFlash{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0}
+#scrFlash.ok{background:#16a34a;animation:sfl .6s ease-out}
+#scrFlash.err{background:#dc2626;animation:sfl 1s ease-out}
+@keyframes sfl{0%{opacity:.85}60%{opacity:.6}100%{opacity:0}}
 @keyframes fok{0%{box-shadow:inset 0 0 0 12px var(--ok)}100%{box-shadow:inset 0 0 0 0 transparent}}
 @keyframes ferr{0%{box-shadow:inset 0 0 0 12px var(--err)}100%{box-shadow:inset 0 0 0 0 transparent}}
 .row{display:flex;gap:8px}
@@ -84,7 +88,7 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 </style>
 </head>
 <body>
-<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v14</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
+<header><h1>LKW-Verladung <small style="font-size:11px;opacity:.7">v15</small></h1><span style="display:flex;gap:6px"><button id="btnCloud" type="button" class="hidden">☁ OneDrive</button><button id="btnReset" type="button">Neu / Löschen</button></span></header>
 <div class="steps" id="steps"></div>
 
 <div class="panel">
@@ -129,6 +133,7 @@ dialog button.dangerfill{background:var(--err);color:#fff;border-color:var(--err
 <div id="tapStart" class="hidden" style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px">
   <button class="primary big" type="button" style="font-size:22px;padding:22px 28px">▶ Verladung starten</button>
 </div>
+<div id="scrFlash"></div>
 <dialog id="dlg"><h2 id="dlgTitle"></h2><div id="dlgText"></div><div class="row" id="dlgButtons"></div></dialog>
 
 <script>
@@ -204,6 +209,8 @@ function beep(ok){
 }
 function vib(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
 function flash(ok){var c=$('cam');c.classList.remove('flash-ok','flash-err');void c.offsetWidth;c.classList.add(ok?'flash-ok':'flash-err')}
+// Ganzer Bildschirm leuchtet kurz grün (Kollo erfasst) bzw. rot (abgelehnt) – wichtig für iPhones ohne Vibration
+function screenFlash(ok){var f=$('scrFlash');f.className='';void f.offsetWidth;f.className=ok?'ok':'err'}
 function ask(title,text,buttons){
   return new Promise(function(res){
     var d=$('dlg');$('dlgTitle').textContent=title;$('dlgText').textContent=text;
@@ -465,15 +472,15 @@ async function addKollo(code,manual){
   var now=Date.now();
   if(!manual&&code===lastCode&&now-lastTime<3000)return;
   lastCode=code;lastTime=now;
-  if(S.kolli.some(function(x){return x.code===code})){beep(false);flash(false);setStatus('Bereits gescannt: '+code,'err');return}
+  if(S.kolli.some(function(x){return x.code===code})){beep(false);flash(false);screenFlash(false);setStatus('Bereits gescannt: '+code,'err');return}
   if(manual&&!PATTERN.test(code)){
-    busy=true;beep(false);
+    busy=true;beep(false);screenFlash(false);
     var ok=await ask('Unbekanntes Format','"'+code+'" entspricht nicht dem Kollonummer-Format (z. B. 27006345-GP-010). Trotzdem übernehmen?',
       [{label:'Verwerfen',value:false},{label:'Übernehmen',value:true,primary:true}]);
     busy=false;if(!ok){setStatus('Verworfen: '+code,'warn');return}
   }
   S.kolli.push({code:code,ts:now});save();render();
-  beep(true);flash(true);pend='';pendN=0;$('prog').textContent='';
+  beep(true);flash(true);screenFlash(true);pend='';pendN=0;$('prog').textContent='';
   setStatus('✓ Erfasst: '+code+'  ('+S.kolli.length+' Kolli) – bereit für das nächste Kollo','ok');
 }
 
